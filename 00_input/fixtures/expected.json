@@ -1,0 +1,10 @@
+[
+  {"case": "T1", "stage": "P02", "file": "clean.md", "rules": "literalRules", "expectedExit": 0, "hits": []},
+  {"case": "T2", "stage": "P02", "file": "review.md", "rules": "literalRules", "expectedExit": 1, "hits": [
+    {"id": "unfilled", "line": 7, "text": "【要記入】"},
+    {"id": "term", "line": 8, "text": "ウェブサイト"}
+  ]},
+  {"case": "F1", "stage": "P04", "file": "clean.md", "rules": "fieldRules", "expectedExit": 0, "equal": 3, "different": 0, "unchecked": 0},
+  {"case": "F2", "stage": "P04", "file": "review.md", "rules": "fieldRules", "expectedExit": 1, "equal": 2, "different": 1, "unchecked": 0, "difference": {"line": 4, "actual": "18,000円", "expected": "20000円"}},
+  {"case": "F3", "stage": "P04", "file": "ambiguous.md", "rules": "fieldRules", "expectedExit": 3, "equal": 2, "different": 0, "unchecked": 1, "candidateLines": [4, 5]}
+]

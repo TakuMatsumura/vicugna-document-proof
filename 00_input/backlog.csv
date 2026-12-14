@@ -1,0 +1,6 @@
+﻿作業ID,リポジトリ,期間,目標版,作業名,依存作業ID,人日（概算）,完了条件,計画上の状態
+P01,vicugna-document-proof,W1–2,v0.1,検査仕様,,3,正常・差異・未検証・実行不能のJSON例を固定,計画
+P02,vicugna-document-proof,W3–4,v0.1,検査CLI,P01,3,未入力と指定語を位置付きで返し、原稿を保持,計画
+P03,vicugna-document-proof,W13–14,v0.1,検査の追跡,P02,4,参照元、規則、検査器の変更で有効性を再判定,計画
+P04,vicugna-document-proof,W19–22,v0.2,欄別照合,P03,6,10ケースを再現し、Word表の試験を追加,計画
+P05,vicugna-document-proof,W23–26,v0.2,出力後検査,P04,7,画像混在・差替え・欄の曖昧さを識別,計画

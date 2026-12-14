@@ -1,0 +1,1502 @@
+[
+  {
+    "scenario": 1,
+    "name": "単位・全角・日付の表記差",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "proposal.md",
+          "sha256": "c39eeeeaebd968ccb4409a5c81c0047a9dbf2cd6994aae05c386913b1b4f8015"
+        },
+        "見積書": {
+          "name": "estimate.docx",
+          "sha256": "83f778fb61e01441c6485f20530566ce95ad2687e2a32a5b6685edd3d984ee13"
+        },
+        "発注書": {
+          "name": "order.pdf",
+          "sha256": "1f9102c0049023873d59b52935f517d5a316ca67b523201d00847d675219dbd7"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,300,000円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "1ページ・抽出4行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "1ページ・抽出5行",
+              "raw": "3300000 円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "1ページ・抽出6行",
+              "raw": "2027/03/31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        }
+      ],
+      "result": "指定項目一致"
+    }
+  },
+  {
+    "scenario": 2,
+    "name": "参考額は正しいが見積欄に誤り",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "proposal.md",
+          "sha256": "c39eeeeaebd968ccb4409a5c81c0047a9dbf2cd6994aae05c386913b1b4f8015"
+        },
+        "見積書": {
+          "name": "edited.docx",
+          "sha256": "9f124d37df740c1b112f4a64c6e4fc94d1fb77a57b3dd713d119ae84e01a2880"
+        },
+        "発注書": {
+          "name": "order.pdf",
+          "sha256": "1f9102c0049023873d59b52935f517d5a316ca67b523201d00847d675219dbd7"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,000,000円"
+            }
+          ],
+          "normalized": 3000000,
+          "status": "差異"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "1ページ・抽出4行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "1ページ・抽出5行",
+              "raw": "3300000 円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "1ページ・抽出6行",
+              "raw": "2027/03/31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        }
+      ],
+      "result": "要確認"
+    }
+  },
+  {
+    "scenario": 3,
+    "name": "旧納期の発注書",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "proposal.md",
+          "sha256": "c39eeeeaebd968ccb4409a5c81c0047a9dbf2cd6994aae05c386913b1b4f8015"
+        },
+        "見積書": {
+          "name": "estimate.docx",
+          "sha256": "83f778fb61e01441c6485f20530566ce95ad2687e2a32a5b6685edd3d984ee13"
+        },
+        "発注書": {
+          "name": "old-order.pdf",
+          "sha256": "e3ec3f3e679563950ea1655718d2e444a899135e8acf73a5482beabc1ffa99f5"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,300,000円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "1ページ・抽出4行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "1ページ・抽出5行",
+              "raw": "3300000 円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "1ページ・抽出6行",
+              "raw": "2027/03/15"
+            }
+          ],
+          "normalized": "2027-03-15",
+          "status": "差異"
+        }
+      ],
+      "result": "要確認"
+    }
+  },
+  {
+    "scenario": 4,
+    "name": "税込欄を税抜欄に変更",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "proposal.md",
+          "sha256": "c39eeeeaebd968ccb4409a5c81c0047a9dbf2cd6994aae05c386913b1b4f8015"
+        },
+        "見積書": {
+          "name": "pretax.docx",
+          "sha256": "bb93341149b77614e5c4c166c3277d01b734ad446998e534d2dadedd57871111"
+        },
+        "発注書": {
+          "name": "order.pdf",
+          "sha256": "1f9102c0049023873d59b52935f517d5a316ca67b523201d00847d675219dbd7"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [],
+          "status": "未検証",
+          "reason": "指定欄なし"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "1ページ・抽出4行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "1ページ・抽出5行",
+              "raw": "3300000 円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "1ページ・抽出6行",
+              "raw": "2027/03/31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        }
+      ],
+      "result": "要確認"
+    }
+  },
+  {
+    "scenario": 5,
+    "name": "同じ税込欄が2つ",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "proposal.md",
+          "sha256": "c39eeeeaebd968ccb4409a5c81c0047a9dbf2cd6994aae05c386913b1b4f8015"
+        },
+        "見積書": {
+          "name": "duplicate.docx",
+          "sha256": "f58d6f968bec8e4be1c6f0f0b27335a15d50e6a2db66da4f9b867dd412c7ab4b"
+        },
+        "発注書": {
+          "name": "order.pdf",
+          "sha256": "1f9102c0049023873d59b52935f517d5a316ca67b523201d00847d675219dbd7"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,300,000円"
+            },
+            {
+              "where": "本文7段落",
+              "raw": "3,600,000円"
+            }
+          ],
+          "status": "未検証",
+          "reason": "候補が複数"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "1ページ・抽出4行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "1ページ・抽出5行",
+              "raw": "3300000 円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "1ページ・抽出6行",
+              "raw": "2027/03/31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        }
+      ],
+      "result": "要確認"
+    }
+  },
+  {
+    "scenario": 6,
+    "name": "発注書が画像のみ",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "proposal.md",
+          "sha256": "c39eeeeaebd968ccb4409a5c81c0047a9dbf2cd6994aae05c386913b1b4f8015"
+        },
+        "見積書": {
+          "name": "estimate.docx",
+          "sha256": "83f778fb61e01441c6485f20530566ce95ad2687e2a32a5b6685edd3d984ee13"
+        },
+        "発注書": {
+          "name": "scan.pdf",
+          "sha256": "206d5d116494be1c9088f2e17b68ef9f737bad22823d812c6b9acf1757bc06a6",
+          "exception": "ValueError"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,300,000円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [],
+          "status": "未検証",
+          "reason": "抽出不能または未対応"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [],
+          "status": "未検証",
+          "reason": "抽出不能または未対応"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [],
+          "status": "未検証",
+          "reason": "抽出不能または未対応"
+        }
+      ],
+      "result": "要確認"
+    }
+  },
+  {
+    "scenario": 7,
+    "name": "発注書が欠落",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "proposal.md",
+          "sha256": "c39eeeeaebd968ccb4409a5c81c0047a9dbf2cd6994aae05c386913b1b4f8015"
+        },
+        "見積書": {
+          "name": "estimate.docx",
+          "sha256": "83f778fb61e01441c6485f20530566ce95ad2687e2a32a5b6685edd3d984ee13"
+        },
+        "発注書": {
+          "name": "missing.pdf"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,300,000円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [],
+          "status": "未検証",
+          "reason": "ファイルなし"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [],
+          "status": "未検証",
+          "reason": "ファイルなし"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [],
+          "status": "未検証",
+          "reason": "ファイルなし"
+        }
+      ],
+      "result": "要確認"
+    }
+  },
+  {
+    "scenario": 8,
+    "name": "IDのゼロ欠落",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "bad-id.md",
+          "sha256": "1010ac04594b31632b910851bd7a884572757d28d58fca98ad4c70ea9dfe79df"
+        },
+        "見積書": {
+          "name": "estimate.docx",
+          "sha256": "83f778fb61e01441c6485f20530566ce95ad2687e2a32a5b6685edd3d984ee13"
+        },
+        "発注書": {
+          "name": "order.pdf",
+          "sha256": "1f9102c0049023873d59b52935f517d5a316ca67b523201d00847d675219dbd7"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-42"
+            }
+          ],
+          "normalized": "R-42",
+          "status": "差異"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,300,000円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "1ページ・抽出4行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "1ページ・抽出5行",
+              "raw": "3300000 円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "1ページ・抽出6行",
+              "raw": "2027/03/31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        }
+      ],
+      "result": "要確認"
+    }
+  },
+  {
+    "scenario": 9,
+    "name": "3書類の金額がすべて旧版",
+    "report": {
+      "reference": "revised.json",
+      "reference_sha256": "069f49bb68284039e1391ec134ac9a8a99ea94cd35040b95ee7c9ee06ab4172a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "proposal.md",
+          "sha256": "c39eeeeaebd968ccb4409a5c81c0047a9dbf2cd6994aae05c386913b1b4f8015"
+        },
+        "見積書": {
+          "name": "estimate.docx",
+          "sha256": "83f778fb61e01441c6485f20530566ce95ad2687e2a32a5b6685edd3d984ee13"
+        },
+        "発注書": {
+          "name": "order.pdf",
+          "sha256": "1f9102c0049023873d59b52935f517d5a316ca67b523201d00847d675219dbd7"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3450000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "差異"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3450000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,300,000円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "差異"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "1ページ・抽出4行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3450000円",
+          "matches": [
+            {
+              "where": "1ページ・抽出5行",
+              "raw": "3300000 円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "差異"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "1ページ・抽出6行",
+              "raw": "2027/03/31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        }
+      ],
+      "result": "要確認"
+    }
+  },
+  {
+    "scenario": 10,
+    "name": "未記入印が残存",
+    "report": {
+      "reference": "approved.json",
+      "reference_sha256": "faacb91e3c7e166eb9562c507aa954d76de9773f0c245763e911c173d0ef917a",
+      "rules_sha256": "28f4cbf17e56feb7145c9c1097637b9e3a9c2e1f5400c62759ee6fbdb6dea13a",
+      "files": {
+        "提案書": {
+          "name": "draft.md",
+          "sha256": "9812202cd352b296423c3225497b49f6cc25d6592c6b8c50e2739c78d317d828"
+        },
+        "見積書": {
+          "name": "estimate.docx",
+          "sha256": "83f778fb61e01441c6485f20530566ce95ad2687e2a32a5b6685edd3d984ee13"
+        },
+        "発注書": {
+          "name": "order.pdf",
+          "sha256": "1f9102c0049023873d59b52935f517d5a316ca67b523201d00847d675219dbd7"
+        }
+      },
+      "checks": [
+        {
+          "document": "提案書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "5行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "税込総額",
+          "label": "導入費（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "7行",
+              "raw": "３３０万円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "9行",
+              "raw": "2027-03-31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "提案書",
+          "field": "未記入印",
+          "matches": [
+            {
+              "where": "11行",
+              "raw": "【要記入】"
+            }
+          ],
+          "status": "要修正"
+        },
+        {
+          "document": "見積書",
+          "field": "案件ID",
+          "label": "案件番号",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "本文4段落",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "税込総額",
+          "label": "お見積金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "本文5段落",
+              "raw": "3,300,000円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "見積書",
+          "field": "納入期限",
+          "label": "納入期限",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "本文6段落",
+              "raw": "2027年3月31日"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "案件ID",
+          "label": "案件ID",
+          "expected": "R-042",
+          "matches": [
+            {
+              "where": "1ページ・抽出4行",
+              "raw": "R-042"
+            }
+          ],
+          "normalized": "R-042",
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "税込総額",
+          "label": "注文金額（税込）",
+          "expected": "3300000円",
+          "matches": [
+            {
+              "where": "1ページ・抽出5行",
+              "raw": "3300000 円"
+            }
+          ],
+          "normalized": 3300000,
+          "status": "一致"
+        },
+        {
+          "document": "発注書",
+          "field": "納入期限",
+          "label": "納期",
+          "expected": "2027-03-31",
+          "matches": [
+            {
+              "where": "1ページ・抽出6行",
+              "raw": "2027/03/31"
+            }
+          ],
+          "normalized": "2027-03-31",
+          "status": "一致"
+        }
+      ],
+      "result": "要確認"
+    }
+  }
+]

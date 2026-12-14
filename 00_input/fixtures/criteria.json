@@ -1,0 +1,12 @@
+{
+  "caseSet": "event-notice-v1",
+  "literalRules": [
+    {"id": "unfilled", "needle": "【要記入】"},
+    {"id": "term", "needle": "ウェブサイト", "suggestion": "ウェブ"}
+  ],
+  "fieldRules": [
+    {"label": "催事ID", "type": "identifier", "expected": "EV-007"},
+    {"label": "参加費（税込）", "type": "integer-yen", "expected": "20000円"},
+    {"label": "開催日", "type": "date", "expected": "2027-04-08"}
+  ]
+}
