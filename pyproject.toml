@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vicugna-document-proof"
+version = "0.1.0.dev0"
+description = "Local UTF-8 literal checker for the Vicugna 1.0.0 contract"
+requires-python = ">=3.10"
+dependencies = ["jsonschema==4.26.0"]
+
+[project.scripts]
+vicugna-proof = "vicugna_proof.__main__:main"
+
+[tool.setuptools]
+packages = ["vicugna_proof"]
+
+[tool.setuptools.package-data]
+vicugna_proof = ["schemas/*.schema.json"]
