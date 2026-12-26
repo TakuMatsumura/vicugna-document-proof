@@ -13,6 +13,11 @@ _LABEL_VALUE = re.compile(r"^([^:：]+)[:：](.*)$")
 
 def normalize(kind, value):
     """Return None for unsupported or ambiguous values. Never guess a zero."""
+    if kind == "exact-text":
+        # No whitespace, digit, or Unicode normalization for transcription checks.
+        if value.strip() and not re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ufffe\uffff]", value):
+            return value
+        return None
     value = value.translate(_DIGITS)
     if kind == "identifier":
         return value if re.fullmatch(r"[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*", value) else None
@@ -102,7 +107,10 @@ class Document:
             if number == 1 and line.startswith("\ufeff"):
                 start += 3
                 line = line[1:]
-            if line.startswith("|") and line.endswith("|") and "\\|" not in line:
+            if line.startswith("|") and (rows or line.endswith("|")):
+                # An unsupported row could hide another candidate for the same key.
+                if "\\|" in line or not line.endswith("|"):
+                    return cls(error="irregular-table")
                 rows.append(_cells(line, number, start))
             else:
                 finish_table()
@@ -113,6 +121,10 @@ class Document:
     @classmethod
     def extracted(cls, parts):
         doc = cls()
+        if "pairs" in parts:
+            for label, text, location in parts["pairs"]:
+                doc.labels.setdefault(label, []).append({"value": text, "location": location})
+            return doc
         for text, location in parts["lines"]:
             doc.add_line(text, location)
         for number, rows in enumerate(parts["tables"], 1):
@@ -163,7 +175,8 @@ class Document:
 
 def evidence(document, rule):
     candidates, error = document.select(rule)
-    if len(candidates) > 32 or any(len(c["value"]) > 512 for c in candidates):
+    limit = 4096 if rule["type"] == "exact-text" else 512
+    if len(candidates) > 32 or any(len(c["value"]) > limit for c in candidates):
         return [], "candidate-limit"
     return candidates, error
 

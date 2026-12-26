@@ -6,7 +6,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from . import FIELD_VERSION
+from . import FIELD_VERSION, FIELD_VERSIONS, PUBLICATION_VERSION
 from .fields import Document, normalize
 
 
@@ -21,7 +21,11 @@ _VALIDATORS = {
     (version, name): Draft202012Validator(
         json.loads((_SCHEMA_DIR / f"{name}{suffix}.schema.json").read_text(encoding="utf-8"))
     )
-    for version, suffix in (("1.0.0", ""), (FIELD_VERSION, ".fields"))
+    for version, suffix in (
+        ("1.0.0", ""),
+        (FIELD_VERSION, ".fields"),
+        (PUBLICATION_VERSION, ".publication"),
+    )
     for name in ("CheckRequest", "CheckResult")
 }
 _IDENTITY = ("contractVersion", "requestId", "inputSetSha256", "rulesSha256")
@@ -80,10 +84,19 @@ def _request_semantics(req: dict) -> None:
     if digest(req["rules"]) != req["rulesSha256"]:
         raise ContractError("rules-digest-mismatch")
 
-    if req["contractVersion"] == FIELD_VERSION:
+    if req["contractVersion"] in FIELD_VERSIONS:
+        layouts = {}
+        targets = set()
         used = set()
         for rule in req["rules"]:
             used.add(rule["documentId"])
+            if "layout" in rule:
+                if layouts.setdefault(rule["documentId"], rule["layout"]) != rule["layout"]:
+                    raise ContractError("invalid-selector")
+                key = (rule["documentId"], rule["label"])
+                if key in targets or normalize("exact-text", rule["label"]) is None:
+                    raise ContractError("invalid-selector")
+                targets.add(key)
             if "referenceId" in rule:
                 if rule["referenceId"] == rule["documentId"]:
                     raise ContractError("invalid-reference")
@@ -137,7 +150,7 @@ def _check_field_result(req, res):
     if res["checkedCount"] != len(res["matches"]) + len(res["findings"]):
         raise ContractError("invalid-count")
 
-    def verify_position(doc_id, candidate):
+    def verify_position(doc_id, candidate, rule):
         loc = candidate["location"]
         if any(type(v) is not int for k, v in loc.items() if k != "kind"):
             raise ContractError("invalid-location")
@@ -149,6 +162,15 @@ def _check_field_result(req, res):
         }
         if loc["kind"] not in kinds[docs[doc_id]["format"]]:
             raise ContractError("invalid-location")
+        if "layout" in rule and loc["kind"] == "page":
+            if loc["line"] < 3 or loc["number"] > 64:
+                raise ContractError("invalid-location")
+        if "layout" in rule and docs[doc_id]["format"] == "docx":
+            if rule["layout"] == "table":
+                if loc["kind"] != "cell" or loc["column"] != 2 or loc["table"] != 1:
+                    raise ContractError("invalid-location")
+            elif loc["kind"] != "paragraph" or loc["number"] < 3 or loc["number"] % 2 == 0:
+                raise ContractError("invalid-location")
         if loc["kind"] == "utf8-range":
             raw = candidate["value"].encode()
             if loc["endByte"] - loc["startByte"] != len(raw):
@@ -169,13 +191,13 @@ def _check_field_result(req, res):
                 if doc_id is None:
                     raise ContractError("invalid-unverified")
                 for candidate in item["candidates"]:
-                    verify_position(doc_id, candidate)
+                    verify_position(doc_id, candidate, rule)
                 continue
             if ("reference" in item) != (reference is not None):
                 raise ContractError("invalid-reference")
-            verify_position(target, item["actual"])
+            verify_position(target, item["actual"], rule)
             if reference:
-                verify_position(reference, item["reference"])
+                verify_position(reference, item["reference"], rule)
             for doc_id, key in ((target, "actual"), (reference, "reference")):
                 if doc_id in inline:
                     hits, error = inline[doc_id].select(rule)
@@ -214,7 +236,7 @@ def validate_result(req: dict, res: dict) -> int:
         return 3
 
     _request_semantics(req)
-    if req["contractVersion"] == FIELD_VERSION:
+    if req["contractVersion"] in FIELD_VERSIONS:
         _check_field_result(req, res)
         return {"clean": 0, "findings": 1, "unverified": 3}[res["status"]]
     docs = {doc["documentId"]: doc for doc in req["inputs"]}

@@ -3,7 +3,7 @@
 import json
 import time
 
-from . import FIELD_VERSION, __version__
+from . import FIELD_VERSIONS, __version__
 from .contracts import (
     MAX_BYTES_SCANNED,
     MAX_CHECKS,
@@ -30,7 +30,7 @@ def _result(request, status, checked=0, findings=None, unverified=None, error=No
         findings=findings or [],
         unverified=unverified or [],
     )
-    if request["contractVersion"] == FIELD_VERSION:
+    if request["contractVersion"] in FIELD_VERSIONS:
         response["matches"] = []
     if error is not None:
         response["error"] = error
@@ -85,11 +85,13 @@ def inspect_literals(request):
 
 def inspect_fields(request, grants):
     documents = {}
+    layouts = {r["documentId"]: r.get("layout") for r in request["rules"]}
     deadline = time.monotonic() + 15
     for doc in request["inputs"]:
         if time.monotonic() >= deadline:
             return _result(request, "failed", error="reader-timeout")
-        documents[doc["documentId"]] = load_document(doc, grants)
+        doc_id = doc["documentId"]
+        documents[doc_id] = load_document(doc, grants, layouts.get(doc_id))
     result = _result(request, "clean")
     available = MAX_RESPONSE_BYTES - 4096
     for rule in request["rules"]:
@@ -118,7 +120,7 @@ def check(request, *, engine=None, grants=None):
         try:
             if engine is not None:
                 response = engine(request)
-            elif request["contractVersion"] == FIELD_VERSION:
+            elif request["contractVersion"] in FIELD_VERSIONS:
                 response = inspect_fields(request, grants or {})
             else:
                 response = inspect_literals(request)

@@ -1,4 +1,6 @@
-# StudioとProofの連携試験
+# StudioとProofの連携試験（0.2.0.dev1 の記録）
+
+後続の 0.2.0.dev2 の受入条件別の結果は [提出版の検査手順と試験結果](publication.md) を参照してください。以下の判定は Studio 73a348a を使用した時点のものです。
 
 **製品全体のリリースは保留（No-Go）です。** Proofの検査処理とStudioの共有契約の試験は成功しました。[Studio 73a348a](https://github.com/TakuMatsumura/vicugna-document-studio/tree/73a348a64611aebc2acb2f18a9a4067c24f97bb9)にはアプリの起動と出力機能がなく、画面上での検査実行や結果表示は未確認です。
 

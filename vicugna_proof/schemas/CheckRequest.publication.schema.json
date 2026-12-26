@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CheckRequest",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64
+    },
+    "rule": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/id"
+        },
+        "documentId": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "field-equals"
+        },
+        "type": {
+          "const": "exact-text"
+        },
+        "label": {
+          "$ref": "#/$defs/id"
+        },
+        "expected": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "layout": {
+          "enum": [
+            "list",
+            "table"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "documentId",
+        "kind",
+        "type",
+        "label",
+        "layout",
+        "expected"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.1.0-rc.2"
+    },
+    "requestId": {
+      "$ref": "#/$defs/id"
+    },
+    "inputSetSha256": {
+      "$ref": "#/$defs/sha"
+    },
+    "rulesSha256": {
+      "$ref": "#/$defs/sha"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "$ref": "#/$defs/id"
+          },
+          "sourceSha256": {
+            "$ref": "#/$defs/sha"
+          },
+          "format": {
+            "enum": [
+              "docx",
+              "pdf"
+            ]
+          },
+          "inputRef": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "required": [
+          "documentId",
+          "sourceSha256",
+          "format",
+          "inputRef"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 16
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/rule"
+      },
+      "minItems": 1,
+      "maxItems": 128
+    }
+  },
+  "required": [
+    "contractVersion",
+    "requestId",
+    "inputSetSha256",
+    "rulesSha256",
+    "inputs",
+    "rules"
+  ],
+  "additionalProperties": false
+}

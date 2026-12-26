@@ -10,6 +10,7 @@ import zipfile
 
 from defusedxml import ElementTree
 from pypdf import PdfReader
+from pypdf.generic._font import Font
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MAX_EXPANDED = 16 * 1024 * 1024
@@ -70,7 +71,7 @@ def _paragraph(p):
     return "".join(t.text or "" for t in p.iter(W + "t"))
 
 
-def word(raw):
+def word(raw, layout=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         files = archive.infolist()
         if len(files) > 512 or sum(i.file_size for i in files) > MAX_EXPANDED:
@@ -106,11 +107,18 @@ def word(raw):
             "cr",
             "sym",
             "txbxContent",
+            "lastRenderedPageBreak",
+            "delText",
+            "noBreakHyphen",
+            "softHyphen",
+            "specVanish",
             "gridBefore",
             "gridAfter",
         )
     }
     for node in body.iter():
+        if node.tag == W + "color" and node.get(W + "val", "").upper() == "FFFFFF":
+            raise Unsupported("unreliable-text")
         if node.tag in unsupported:
             raise Unsupported("complex-docx")
         if node.tag in {W + "vMerge", W + "hMerge"} or (
@@ -134,22 +142,162 @@ def word(raw):
             tables.append(rows)
         elif block.tag != W + "sectPr":
             raise Unsupported("complex-docx")
+    if layout:
+        return _word_pairs(lines, tables, layout)
     return {"lines": lines, "tables": tables}
 
 
-def pdf(raw):
+def _word_pairs(lines, tables, layout):
+    """One document heading, then either label/value paragraphs or a two-column table."""
+    pairs = []
+    if not lines or not lines[0][0].strip():
+        raise Unsupported("layout-mismatch")
+    if layout == "table":
+        if len(lines) != 1 or len(tables) != 1 or not tables[0]:
+            raise Unsupported("layout-mismatch")
+        for index, row in enumerate(tables[0], 1):
+            if len(row) != 2 or not row[0].strip():
+                raise Unsupported("irregular-table")
+            location = {"kind": "cell", "table": 1, "row": index, "column": 2}
+            pairs.append([row[0], row[1], location])
+    else:
+        if tables or len(lines) < 3 or len(lines) % 2 == 0:
+            raise Unsupported("layout-mismatch")
+        for index in range(1, len(lines), 2):
+            label = lines[index][0]
+            if not label.strip():
+                raise Unsupported("layout-mismatch")
+            value, location = lines[index + 1]
+            pairs.append([label, value, location])
+    return {"pairs": pairs}
+
+
+def _horizontal_font(resource):
+    """Support only embedded fonts with an explicit code to Unicode mapping."""
+    if "/ToUnicode" not in resource:
+        raise Unsupported("unreliable-text")
+    if resource.get("/Subtype") == "/Type0" and resource.get("/Encoding") == "/Identity-H":
+        descendant = resource["/DescendantFonts"][0].get_object()
+        if (
+            descendant.get("/CIDToGIDMap") == "/Identity"
+            and "/FontFile2" in descendant["/FontDescriptor"]
+        ):
+            return Font.from_font_resource(resource), "utf-16-be"
+    if (
+        resource.get("/Subtype") == "/Type1" and "/Encoding" not in resource
+        and "/FontFile" in resource["/FontDescriptor"]
+    ):
+        return Font.from_font_resource(resource), "latin-1"
+    raise Unsupported("unreliable-text")
+
+
+def _text_runs(page, operations):
+    """Read individual drawn lines, without spaces inferred between PDF text objects.
+
+    A publication uses horizontal, embedded fonts in separate graphics
+    states. Reject transforms, clipping, overlays and arbitrary drawing commands.
+    """
+    if page.rotation:
+        raise Unsupported("unreliable-text")
+    left, bottom, right, top = map(float, page.mediabox)
+    fonts = {}
+    runs = []
+    strokes = []
+    index = 0
+    while index < len(operations):
+        block = operations[index:index + 10]
+        ops = [op for _, op in block]
+        if ops[:9] == [b"q", b"RG", b"w", b"d", b"m", b"m", b"l", b"S", b"Q"]:
+            # A thin horizontal separator outside the text area.
+            width = block[2][0][0]
+            y = block[4][0][1]
+            if not 0 < width <= 2 or block[5][0][1] != y or block[6][0][1] != y:
+                raise Unsupported("visual-content")
+            strokes.append(y)
+            index += 9
+            continue
+        if ops != [b"q", b"BT", b"rg", b"Tf", b"TL", b"Tm", b"Tj", b"T*", b"ET", b"Q"]:
+            raise Unsupported("layout-mismatch")
+        name, size = block[3][0]
+        matrix = block[5][0]
+        if matrix[:4] != [1, 0, 0, 1] or not 6 <= size <= 32 or max(block[2][0]) > 0.6:
+            raise Unsupported("unreliable-text")
+        x, y = matrix[4:]
+        resource = page["/Resources"]["/Font"][name]
+        key = id(resource)
+        if key not in fonts:
+            fonts[key] = _horizontal_font(resource)
+        font, encoding = fonts[key]
+        codes = block[6][0][0].original_bytes.decode(encoding)
+        text = "".join(font.character_map[c] for c in codes)
+        width = sum(font.character_widths[c] for c in codes) * size / 1000
+        if (
+            not text or "\ufffd" in text or len(text) != len(codes)
+            or not (left <= x < x + width <= right and bottom <= y < y + size <= top)
+        ):
+            raise Unsupported("unreliable-text")
+        runs.append((text, x, y, width, size))
+        index += 10
+    for _, _, y, _, size in runs:
+        if any(y - 0.4 * size <= s <= y + size for s in strokes):
+            raise Unsupported("visual-content")
+    return runs
+
+
+def _page_pairs(page, operations, number, layout):
+    runs = _text_runs(page, operations)
+    if len(runs) < 3:
+        raise Unsupported("layout-mismatch")
+    _, left, last_y, _, heading_size = runs[0]
+    value_x = runs[2][1]
+    index = 1
+    pairs = []
+    while index < len(runs):
+        label, x, y, width, size = runs[index]
+        index += 1
+        if (
+            x != left or not label.strip() or heading_size <= size or value_x <= x
+            or last_y - y <= size or index == len(runs)
+        ):
+            raise Unsupported("layout-mismatch")
+        if layout == "table":
+            if x + width >= value_x or runs[index][2] != y:
+                raise Unsupported("layout-mismatch")
+        elif y - runs[index][2] <= runs[index][4]:
+            raise Unsupported("layout-mismatch")
+        # One or more independently drawn wrapped lines, in reading order.
+        start = index
+        chunks = []
+        while index < len(runs) and runs[index][1] == value_x:
+            text, _, value_y, _, value_size = runs[index]
+            if last_y - value_y <= value_size:
+                raise Unsupported("layout-mismatch")
+            chunks.append(text)
+            last_y = value_y
+            index += 1
+        if not chunks:
+            raise Unsupported("layout-mismatch")
+        location = {"kind": "page", "number": number, "line": start + 1}
+        pairs.append([label, "".join(chunks), location])
+    return pairs
+
+
+def pdf(raw, layout=None):
     pdf = PdfReader(io.BytesIO(raw), strict=True)
     if pdf.is_encrypted or "/OCProperties" in pdf.root_object:
         raise Unsupported("restricted-pdf")
     if not 0 < len(pdf.pages) <= 64:
         raise Unsupported("page-limit")
     lines = []
+    pairs = []
     for number, page in enumerate(pdf.pages, 1):
         content = page.get_contents()
         if content is None:
             raise Unsupported("empty-page")
-        if page.get("/Annots") or ("/Resources" in page and "/XObject" in page["/Resources"]):
+        if page.get("/Annots") or ("/Resources" in page and page["/Resources"].get("/XObject")):
             raise Unsupported("visual-content")
+        if page.cropbox != page.mediabox:
+            raise Unsupported("unreliable-text")
         for args, op in content.operations:
             if op in {
                 b"Do",
@@ -170,6 +318,7 @@ def pdf(raw):
             if (
                 (op == b"Tr" and args[0] != 0)
                 or (op == b"Tf" and args[-1] <= 0)
+                or (op == b"Tz" and args[0] <= 0)
                 or (op == b"rg" and min(args) > 0.9)
                 or (op == b"g" and args[0] > 0.9)
                 or (op == b"k" and max(args) < 0.1)
@@ -181,11 +330,16 @@ def pdf(raw):
                 )
             ):
                 raise Unsupported("unreliable-text")
+        if layout:
+            pairs.extend(_page_pairs(page, content.operations, number, layout))
+            continue
         text = page.extract_text()
         if not text.strip() or "\ufffd" in text:
             raise Unsupported("unreadable-page")
         for line, value in enumerate(text.splitlines(), 1):
             lines.append([value, {"kind": "page", "number": number, "line": line}])
+    if layout:
+        return {"pairs": pairs}
     return {"lines": lines, "tables": []}
 
 
@@ -198,7 +352,8 @@ def main():
     try:
         data = sys.stdin.buffer.read()
         extract = {"docx": word, "pdf": pdf}[sys.argv[1]]
-        result = json.dumps(extract(data), ensure_ascii=False).encode()
+        layout = sys.argv[2] if len(sys.argv) > 2 else None
+        result = json.dumps(extract(data, layout), ensure_ascii=False).encode()
         if len(result) > 2 << 20:
             raise Unsupported("extraction-limit")
         sys.stdout.buffer.write(result)

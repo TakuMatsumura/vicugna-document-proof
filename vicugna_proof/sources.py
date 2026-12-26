@@ -39,12 +39,12 @@ def _read_file(path):
         return data if len(data) <= MAX_FILE else None
 
 
-def extract_binary(fmt, data):
+def extract_binary(fmt, data, layout=None):
     if sys.platform != "linux":
         return Document(error="isolation-unavailable")
     try:
         proc = subprocess.run(
-            [sys.executable, "-I", "-B", Path(__file__).with_name("_reader.py"), fmt],
+            [sys.executable, "-I", "-B", Path(__file__).with_name("_reader.py"), fmt, layout or ""],
             input=data,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -65,7 +65,7 @@ def extract_binary(fmt, data):
         return Document(error="reader-failed")
 
 
-def load_document(doc, grants):
+def load_document(doc, grants, layout=None):
     if "text" in doc:
         data = doc["text"].encode()
     else:
@@ -84,4 +84,4 @@ def load_document(doc, grants):
             return Document.markdown(data)
         except UnicodeDecodeError:
             return Document(error="invalid-encoding")
-    return extract_binary(doc["format"], data)
+    return extract_binary(doc["format"], data, layout)
