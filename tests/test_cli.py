@@ -2,13 +2,12 @@
 
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from vicugna_proof.contracts import digest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "00_input" / "fixtures"
@@ -19,12 +18,14 @@ def fixture(name):
 
 
 def request_for(source):
-    inputs = [{
-        "documentId": "draft",
-        "format": "markdown",
-        "text": source.decode("utf-8"),
-        "sourceSha256": hashlib.sha256(source).hexdigest(),
-    }]
+    inputs = [
+        {
+            "documentId": "draft",
+            "format": "markdown",
+            "text": source.decode("utf-8"),
+            "sourceSha256": hashlib.sha256(source).hexdigest(),
+        }
+    ]
     kinds = {"unfilled": "missing-marker", "term": "forbidden-literal"}
     rules = [
         {"code": rule["id"], "kind": kinds[rule["id"]], "literal": rule["needle"]}
@@ -47,7 +48,11 @@ def encode(request):
 def run_cli(payload):
     return subprocess.run(
         [sys.executable, "-B", "-m", "vicugna_proof", "check", "--stdin"],
-        input=payload, cwd=ROOT, capture_output=True, timeout=10,
+        input=payload,
+        cwd=ROOT,
+        capture_output=True,
+        timeout=10,
+        check=False,
     )
 
 
@@ -81,11 +86,13 @@ class ProofCLI(unittest.TestCase):
                         loc = hit["location"]
                         self.assertEqual(loc["kind"], "utf8-range")
                         start, end = loc["startByte"], loc["endByte"]
-                        actual.append({
-                            "id": hit["code"],
-                            "line": raw[:start].count(b"\n") + 1,
-                            "text": raw[start:end].decode("utf-8"),
-                        })
+                        actual.append(
+                            {
+                                "id": hit["code"],
+                                "line": raw[:start].count(b"\n") + 1,
+                                "text": raw[start:end].decode("utf-8"),
+                            }
+                        )
                     self.assertCountEqual(actual, case["hits"])
                     self.assertEqual(self.check_request(request, case["expectedExit"]), result)
                     self.assertEqual(path.read_bytes(), original)
@@ -99,16 +106,20 @@ class ProofCLI(unittest.TestCase):
         self.assertEqual(len(locations), 3)
         self.assertEqual(len({loc["startByte"] for loc in locations}), 3)
         for loc in locations:
-            self.assertEqual(raw[loc["startByte"]:loc["endByte"]], marker)
+            self.assertEqual(raw[loc["startByte"] : loc["endByte"]], marker)
 
     def test_unapproved_path_is_unverified_and_preserves_other_findings(self):
         path = FIXTURES / "review.md"
         original = path.read_bytes()
         request = request_for("【要記入】".encode())
-        request["inputs"].append({
-            "documentId": "ref", "format": "markdown", "inputRef": str(path),
-            "sourceSha256": hashlib.sha256(original).hexdigest(),
-        })
+        request["inputs"].append(
+            {
+                "documentId": "ref",
+                "format": "markdown",
+                "inputRef": str(path),
+                "sourceSha256": hashlib.sha256(original).hexdigest(),
+            }
+        )
         request["inputSetSha256"] = digest(request["inputs"])
         result = self.check_request(request, 3)
         self.assertEqual(result["status"], "unverified")

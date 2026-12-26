@@ -1,7 +1,7 @@
 """The caller must pin the currently selected version, including every reference."""
 
-from hashlib import sha256
 import unittest
+from hashlib import sha256
 
 from tests.test_contracts import pair
 from vicugna_proof.contracts import ContractError, digest, validate_current
@@ -37,8 +37,9 @@ class HostTests(unittest.TestCase):
     def test_invalid_engine_output_is_not_an_invalid_request(self):
         req, _ = pair("clean")
         result, code = check(req, engine=lambda request: {})
-        self.assertEqual((code, result["status"], result["error"]),
-                         (3, "failed", "invalid-engine-response"))
+        self.assertEqual(
+            (code, result["status"], result["error"]), (3, "failed", "invalid-engine-response")
+        )
 
     def test_limit_stops_large_results(self):
         req, _ = pair("findings")

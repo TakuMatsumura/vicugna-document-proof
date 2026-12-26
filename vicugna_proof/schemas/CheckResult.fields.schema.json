@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CheckResult",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "location": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "utf8-range"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "startByte": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "endByte": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "kind",
+                "line",
+                "startByte",
+                "endByte"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "cell"
+                },
+                "table": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "row": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "column": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "kind",
+                "table",
+                "row",
+                "column"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "paragraph"
+                },
+                "number": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "kind",
+                "number"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "page"
+                },
+                "number": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "kind",
+                "number",
+                "line"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "location"
+      ],
+      "additionalProperties": false
+    },
+    "measured": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/id"
+        },
+        "documentId": {
+          "$ref": "#/$defs/id"
+        },
+        "actual": {
+          "$ref": "#/$defs/evidence"
+        },
+        "reference": {
+          "$ref": "#/$defs/evidence"
+        }
+      },
+      "required": [
+        "code",
+        "documentId",
+        "actual"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.1.0-rc.1"
+    },
+    "requestId": {
+      "$ref": "#/$defs/id"
+    },
+    "inputSetSha256": {
+      "$ref": "#/$defs/sha"
+    },
+    "rulesSha256": {
+      "$ref": "#/$defs/sha"
+    },
+    "engineVersion": {
+      "$ref": "#/$defs/id"
+    },
+    "status": {
+      "enum": [
+        "clean",
+        "findings",
+        "unverified",
+        "failed"
+      ]
+    },
+    "checkedCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "matches": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/measured"
+      },
+      "minItems": 0,
+      "maxItems": 128
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/measured"
+      },
+      "minItems": 0,
+      "maxItems": 128
+    },
+    "unverified": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/id"
+          },
+          "documentId": {
+            "$ref": "#/$defs/id"
+          },
+          "reason": {
+            "$ref": "#/$defs/id"
+          },
+          "side": {
+            "enum": [
+              "target",
+              "reference"
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/evidence"
+            },
+            "minItems": 0,
+            "maxItems": 32
+          }
+        },
+        "required": [
+          "code",
+          "documentId",
+          "reason",
+          "side",
+          "candidates"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 128
+    },
+    "error": {
+      "$ref": "#/$defs/id"
+    }
+  },
+  "required": [
+    "contractVersion",
+    "requestId",
+    "inputSetSha256",
+    "rulesSha256",
+    "engineVersion",
+    "status",
+    "checkedCount",
+    "matches",
+    "findings",
+    "unverified"
+  ],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "status": {
+          "const": "clean"
+        },
+        "checkedCount": {
+          "minimum": 1
+        },
+        "matches": {
+          "minItems": 1
+        },
+        "findings": {
+          "maxItems": 0
+        },
+        "unverified": {
+          "maxItems": 0
+        }
+      },
+      "not": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "findings"
+        },
+        "checkedCount": {
+          "minimum": 1
+        },
+        "findings": {
+          "minItems": 1
+        },
+        "unverified": {
+          "maxItems": 0
+        }
+      },
+      "not": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "unverified"
+        },
+        "checkedCount": {
+          "minimum": 0
+        },
+        "unverified": {
+          "minItems": 1
+        }
+      },
+      "not": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "failed"
+        },
+        "checkedCount": {
+          "const": 0
+        },
+        "matches": {
+          "maxItems": 0
+        },
+        "findings": {
+          "maxItems": 0
+        },
+        "unverified": {
+          "maxItems": 0
+        }
+      },
+      "required": [
+        "error"
+      ]
+    }
+  ]
+}

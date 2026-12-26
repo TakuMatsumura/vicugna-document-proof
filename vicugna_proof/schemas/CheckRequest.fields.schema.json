@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CheckRequest",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64
+    },
+    "rule": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/id"
+        },
+        "documentId": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "field-equals"
+        },
+        "type": {
+          "enum": [
+            "identifier",
+            "integer-yen",
+            "date"
+          ]
+        },
+        "label": {
+          "$ref": "#/$defs/id"
+        },
+        "rowKey": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/id"
+            },
+            "value": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "expected": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "referenceId": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "code",
+        "documentId",
+        "kind",
+        "type",
+        "label"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "expected"
+          ]
+        },
+        {
+          "required": [
+            "referenceId"
+          ]
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.1.0-rc.1"
+    },
+    "requestId": {
+      "$ref": "#/$defs/id"
+    },
+    "inputSetSha256": {
+      "$ref": "#/$defs/sha"
+    },
+    "rulesSha256": {
+      "$ref": "#/$defs/sha"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "$ref": "#/$defs/id"
+              },
+              "sourceSha256": {
+                "$ref": "#/$defs/sha"
+              },
+              "format": {
+                "enum": [
+                  "text",
+                  "markdown"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "documentId",
+              "sourceSha256",
+              "format",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "$ref": "#/$defs/id"
+              },
+              "sourceSha256": {
+                "$ref": "#/$defs/sha"
+              },
+              "format": {
+                "enum": [
+                  "text",
+                  "markdown",
+                  "docx",
+                  "pdf"
+                ]
+              },
+              "inputRef": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "required": [
+              "documentId",
+              "sourceSha256",
+              "format",
+              "inputRef"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 16
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/rule"
+      },
+      "minItems": 1,
+      "maxItems": 128
+    }
+  },
+  "required": [
+    "contractVersion",
+    "requestId",
+    "inputSetSha256",
+    "rulesSha256",
+    "inputs",
+    "rules"
+  ],
+  "additionalProperties": false
+}

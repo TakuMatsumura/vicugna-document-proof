@@ -1,25 +1,26 @@
 """Run the installed Proof CLI against an actual Studio checkout's 1.0.0 fixtures.
 
 This host runs only the reviewed Studio input checker in a temporary directory.
-It does not start the Studio GUI or perform a Word or PDF conversion.
+The test host creates a synthetic Word file for the separate field protocol.
+No Studio GUI or Microsoft Word installation is used.
 """
 
 import argparse
-from hashlib import sha256
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from hashlib import sha256
+from pathlib import Path
 
+from docx import Document
 from jsonschema import Draft202012Validator
 
-from vicugna_proof import __version__
+from vicugna_proof import FIELD_VERSION, __version__
 from vicugna_proof.contracts import ContractError, validate_current, validate_result
 from vicugna_proof.engine import check
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PROOF = ROOT / "00_input" / "contracts"
@@ -51,17 +52,29 @@ def examples(folder):
 
 
 def workshop_request(text, literal):
-    inputs = [{"documentId": "workshop", "format": "markdown", "text": text,
-               "sourceSha256": sha256(text.encode()).hexdigest()}]
+    inputs = [
+        {
+            "documentId": "workshop",
+            "format": "markdown",
+            "text": text,
+            "sourceSha256": sha256(text.encode()).hexdigest(),
+        }
+    ]
     rules = [{"kind": "forbidden-literal", "code": "DATE", "literal": literal}]
-    return {"contractVersion": "1.0.0", "requestId": "same-id-for-freshness-test",
-            "inputs": inputs, "rules": rules, "inputSetSha256": sha256(encode(inputs)).hexdigest(),
-            "rulesSha256": sha256(encode(rules)).hexdigest()}
+    return {
+        "contractVersion": "1.0.0",
+        "requestId": "same-id-for-freshness-test",
+        "inputs": inputs,
+        "rules": rules,
+        "inputSetSha256": sha256(encode(inputs)).hexdigest(),
+        "rulesSha256": sha256(encode(rules)).hexdigest(),
+    }
 
 
 def invoke(command, payload):
-    return subprocess.run([command, "check", "--stdin"], input=payload,
-                          capture_output=True, timeout=10)
+    return subprocess.run(
+        [command, "check", "--stdin"], input=payload, capture_output=True, timeout=10, check=False
+    )
 
 
 def offline(_):
@@ -89,12 +102,15 @@ class StudioContracts(unittest.TestCase):
     def test_shared_contract_tree(self):
         def snapshot(folder):
             return {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
         self.assertEqual(snapshot(self.contracts), snapshot(PROOF))
 
     def test_both_directions(self):
         for provider, consumer in ((PROOF, self.contracts), (self.contracts, PROOF)):
-            validators = {name: schema(consumer, name) for name in
-                          ("DocumentView", "EditIntent", "CheckRequest", "CheckResult")}
+            validators = {
+                name: schema(consumer, name)
+                for name in ("DocumentView", "EditIntent", "CheckRequest", "CheckResult")
+            }
             for kind, obj in examples(provider):
                 validator = validators[kind]
                 validator.validate(obj)
@@ -126,8 +142,11 @@ class StudioContracts(unittest.TestCase):
         # directory with only generated results and the original Studio requests.
         with tempfile.TemporaryDirectory() as folder:
             receiver = Path(folder) / "receiver"
-            shutil.copytree(studio / "00_input", receiver,
-                            ignore=shutil.ignore_patterns("*.result.json", "__pycache__"))
+            shutil.copytree(
+                studio / "00_input",
+                receiver,
+                ignore=shutil.ignore_patterns("*.result.json", "__pycache__"),
+            )
             checker = receiver / "check_inputs.py"
             self.assertEqual(sha256(checker.read_bytes()).hexdigest(), CHECKER_SHA256)
             target = receiver / "contracts" / "examples"
@@ -142,8 +161,13 @@ class StudioContracts(unittest.TestCase):
                 (target / f"{name}.result.json").write_bytes(encode(result))
 
             def receive():
-                return subprocess.run([sys.executable, "-I", "-B", checker, "--schema"],
-                                      cwd=receiver, capture_output=True, timeout=10)
+                return subprocess.run(
+                    [sys.executable, "-I", "-B", checker, "--schema"],
+                    cwd=receiver,
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
 
             accepted = receive()
             self.assertEqual(accepted.returncode, 0, accepted.stderr)
@@ -156,9 +180,8 @@ class StudioContracts(unittest.TestCase):
             self.assertIn(b"ValueError: clean", rejected.stderr)
 
     def test_missing_executable_has_no_valid_result(self):
-        with tempfile.TemporaryDirectory() as folder:
-            with self.assertRaises(FileNotFoundError):
-                invoke(Path(folder) / "absent", (self.samples / "unavailable.request.json").read_bytes())
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(FileNotFoundError):
+            invoke(Path(folder) / "absent", (self.samples / "unavailable.request.json").read_bytes())
 
     def test_reject_ambiguous_binary_inputs(self):
         for fmt in ("docx", "pdf"):
@@ -167,6 +190,105 @@ class StudioContracts(unittest.TestCase):
                 req["inputs"][1].update(format=fmt, text="ambiguous")
                 req["inputSetSha256"] = sha256(encode(req["inputs"])).hexdigest()
                 self.assertEqual(self.run_proof(req, 2)["error"], "ambiguous-input")
+
+    @unittest.skipUnless(sys.platform == "linux", "Word reader requires Linux isolation")
+    def test_workshop_word_edit_and_stale_result(self):
+        fixture_path = studio / "00_input" / "fixtures" / "workshop.json"
+        original = fixture_path.read_bytes()
+        sample = json.loads(original)
+        source = sample["expected"]["after"]
+        table_rows = [
+            [cell.strip() for cell in line[1:-1].split("|")]
+            for line in source.splitlines()
+            if line.startswith("|")
+        ]
+        header, _, *rows = table_rows
+        rules = [
+            {
+                "kind": "field-equals",
+                "code": row[0],
+                "documentId": "output",
+                "label": "登録期限",
+                "type": "date",
+                "referenceId": "source",
+                "rowKey": {"label": "ID", "value": row[0]},
+            }
+            for row in rows
+        ]
+
+        def snapshot():
+            inputs = [
+                {
+                    "documentId": "source",
+                    "format": "markdown",
+                    "text": source,
+                    "sourceSha256": sha256(source.encode()).hexdigest(),
+                },
+                {
+                    "documentId": "output",
+                    "format": "docx",
+                    "inputRef": "word",
+                    "sourceSha256": sha256(path.read_bytes()).hexdigest(),
+                },
+            ]
+            return {
+                "contractVersion": FIELD_VERSION,
+                "requestId": "same-request",
+                "inputs": inputs,
+                "inputSetSha256": sha256(encode(inputs)).hexdigest(),
+                "rules": rules,
+                "rulesSha256": sha256(encode(rules)).hexdigest(),
+            }
+
+        def inspect(req, code):
+            before = path.read_bytes()
+            proc = subprocess.run(
+                [proof, "check", "--stdin", "--input", f"word={path}"],
+                input=encode(req),
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, code, proc.stderr)
+            self.assertEqual(proc.stderr, b"")
+            result = json.loads(proc.stdout)
+            validate_current(req, result, engine_version=__version__, exit_code=code)
+            self.assertEqual(path.read_bytes(), before)
+            return result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "workshop.docx"
+            document = Document()
+            table = document.add_table(rows=0, cols=len(header))
+            for row in [header, *rows]:
+                for cell, text in zip(table.add_row().cells, row):
+                    cell.text = text
+            document.save(path)
+            previous = snapshot()
+            first = inspect(previous, 0)
+            self.assertEqual(len(first["matches"]), 2)
+            edited = Document(path)
+            edited.tables[0].cell(1, 2).text = "2027年4月18日"
+            edited.save(path)
+            self.assertEqual(
+                {item["reason"] for item in inspect(previous, 3)["unverified"]}, {"source-changed"}
+            )
+            current = snapshot()
+            result = inspect(current, 1)
+            self.assertEqual([item["code"] for item in result["findings"]], ["EVT-07"])
+            self.assertEqual([item["code"] for item in result["matches"]], ["EVT-08"])
+            self.assertEqual(result["matches"][0]["actual"]["value"], "2027年4月10日")
+            hit = result["findings"][0]
+            self.assertEqual(hit["reference"]["value"], "2027年4月12日")
+            self.assertEqual(hit["actual"]["value"], "2027年4月18日")
+            self.assertEqual(
+                hit["actual"]["location"], {"kind": "cell", "table": 1, "row": 2, "column": 3}
+            )
+            loc = hit["reference"]["location"]
+            self.assertEqual((loc["startByte"], loc["endByte"]), (148, 164))
+            with self.assertRaisesRegex(ContractError, "request-mismatch"):
+                validate_current(current, first, engine_version=__version__, exit_code=0)
+        self.assertEqual(fixture_path.read_bytes(), original)
 
     def test_workshop_locations_and_late_response(self):
         path = studio / "00_input" / "fixtures" / "workshop.json"
@@ -184,8 +306,11 @@ class StudioContracts(unittest.TestCase):
 
         # This is a literal rule over Markdown. It does not compare Word table cells.
         original_date = edit["initial"]
-        for text, offsets in ((before, [(148, 164), (191, 207)]),
-                              (after, [(191, 207)]), (external, [(191, 207)])):
+        for text, offsets in (
+            (before, [(148, 164), (191, 207)]),
+            (after, [(191, 207)]),
+            (external, [(191, 207)]),
+        ):
             result = self.run_proof(workshop_request(text, original_date), 1)
             locations = [hit["location"] for hit in result["findings"]]
             self.assertEqual([(loc["startByte"], loc["endByte"]) for loc in locations], offsets)
@@ -193,8 +318,10 @@ class StudioContracts(unittest.TestCase):
         old_req, new_req = (workshop_request(text, forbidden) for text in (after, external))
         old_result = self.run_proof(old_req, 0)
         new_result = self.run_proof(new_req, 1)
-        self.assertEqual([hit["location"] for hit in new_result["findings"]],
-                         [{"kind": "utf8-range", "startByte": start, "endByte": end}])
+        self.assertEqual(
+            [hit["location"] for hit in new_result["findings"]],
+            [{"kind": "utf8-range", "startByte": start, "endByte": end}],
+        )
         with self.assertRaisesRegex(ContractError, "request-mismatch"):
             validate_current(new_req, old_result, engine_version=__version__, exit_code=0)
         self.assertEqual(path.read_bytes(), original)

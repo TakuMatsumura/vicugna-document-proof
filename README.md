@@ -1,39 +1,89 @@
 # Vicugna document proof
 
-日本語の原稿や提出書類をローカルで検査し、指摘箇所・根拠・未検証を返す汎用CLI。
+日本語の原稿や提出書類をローカルで検査するCLIです。指定語の出現位置を探し、原稿や確定値と提出書類の欄を照合します。原稿への書き戻しは行いません。
 
-この作業版は契約1.0.0の検証と、UTF-8で渡されたMarkdown・テキストの文字列検査に対応します。Studioとの試験範囲と未実施項目は[連携試験報告](docs/studio-integration.md)にまとめています。
+| 契約 | 検査対象 | 応答 |
+| --- | --- | --- |
+| 1.0.0 | 本文を渡したMarkdown・テキストの未入力印と指定語 | 指摘位置と未検証の文書 |
+| 1.1.0-rc.1（候補） | ID・整数円・暦日。Markdown、テキスト、単純なDOCX、テキストPDF | 一致・差異・未検証と、対象および参照元の根拠位置 |
 
-- [構築インプットの目次](00_input/README.md)
-- [最初の実装依頼 P01](00_input/04_first_task.md)
-- [開発作業 5件](00_input/backlog.csv)
-- [連携仕様とサンプル](00_input/contracts/README.md)
+Studioが同梱する仕様は1.0.0です。新しい欄別照合を利用する場合は、呼び出し側でも候補版に対応してください。対応範囲とリリース判定は[連携試験報告](docs/studio-integration.md)にあります。
 
-## ローカルでの確認
+## インストールと検査
 
-Python 3.10以上を使用します。パッケージの導入後はオフラインで実行できます。
+Python 3.10以上を使用します。LinuxでDOCX・PDFを読み取るにはシステムの `libseccomp.so.2` が必要です。Debian・Ubuntuではパッケージ名は `libseccomp2` です。
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install .
-.venv/bin/python -B -m unittest discover -v
 .venv/bin/vicugna-proof check --stdin < 00_input/contracts/examples/clean.request.json
 ```
 
-標準入力はUTF-8のCheckRequestを1件、標準出力はCheckResultを1件とします。JSONや構造が壊れている場合は標準エラーに短い理由を返します。終了値は0が指摘なし、1が指摘あり、2が不正な依頼、3が実行不能または未検証です。未検証があれば指摘も保持して3を返します。入力参照 `inputRef` をファイルパスとして解決する機能はありません。
+1プロセスにUTF-8のCheckRequestを1件渡します。標準出力はCheckResultを1件、処理できないJSONや構造のエラーは標準エラーに返します。
 
-依頼と応答の読み取り専用検証には次の関数を使えます。入力はJSONを復号した値です。
+| 終了値 | 意味 |
+| --- | --- |
+| 0 | 指定範囲を検査し、指摘なし |
+| 1 | 指摘あり |
+| 2 | 依頼が不正 |
+| 3 | 実行不能、または一部が未検証。ほかの欄の指摘も保持 |
+
+## 欄別照合の例
+
+同梱の架空の見積書を使い、本文の税込金額を330万円と照合します。以下の例では第5段落の300万円に差異があるため、終了値は1です。
+
+```sh
+.venv/bin/python - <<'PY' | .venv/bin/vicugna-proof check --stdin --input quote=00_input/reference/document-check/fixtures/edited.docx
+from hashlib import sha256
+import json
+from pathlib import Path
+from vicugna_proof import FIELD_VERSION
+from vicugna_proof.contracts import digest
+
+data = Path("00_input/reference/document-check/fixtures/edited.docx").read_bytes()
+inputs = [{"documentId": "見積書", "format": "docx", "inputRef": "quote",
+           "sourceSha256": sha256(data).hexdigest()}]
+rules = [{"code": "amount", "kind": "field-equals", "documentId": "見積書",
+          "label": "お見積金額（税込）", "type": "integer-yen", "expected": "330万円"}]
+print(json.dumps({"contractVersion": FIELD_VERSION, "requestId": "example-1",
+                  "inputs": inputs, "rules": rules,
+                  "inputSetSha256": digest(inputs), "rulesSha256": digest(rules)}))
+PY
+```
+
+`inputRef` は識別子です。ホストが検査を許可したファイルだけを、コマンドラインで `--input 識別子=パス` として個別に指定します。本文中のパスやURLはたどりません。シンボリックリンク、親ディレクトリを示す `..`、通常ファイル以外は使用できません。読み込んだ生バイトのSHA-256が依頼と異なると、対象は未検証になります。
+
+規則では次の項目を使います。
+
+- `documentId` で対象、`label` で欄名、`type` で `identifier`、`integer-yen`、`date` のいずれかを指定します。規則ごとに一意な `code` を付けます。
+- 独立した確定値は `expected` に文字列で指定します。原稿との転記照合では代わりに入力内の別文書を `referenceId` に指定します。同じ欄名・行条件で原稿の根拠も返します。
+- 表では `"rowKey": {"label": "ID", "value": "EVT-07"}` のように行を指定できます。行順に依存しません。指定欄の欠落、複数候補、曖昧な値、結合セルは未検証です。
+- IDは数字の全角・半角だけを揃え、先頭のゼロを保持します。円金額は整数円と整数万円を扱います。日付は実在する年月日を和文、ハイフン、スラッシュ表記から比較します。
+
+[依頼スキーマ](vicugna_proof/schemas/CheckRequest.fields.schema.json)と[応答スキーマ](vicugna_proof/schemas/CheckResult.fields.schema.json)が候補版の定義です。位置は原稿でUTF-8バイトの半開区間、Wordで段落または表・行・列、PDFでページ・抽出行を返します。バイト位置は0始まり、各番号は1始まりです。
+
+## 応答を表示する前に
+
+応答到着時点の原稿・出力・規則から `current_request` を再構成し、ホストが使う検査器の版と実際の終了値を照合します。
 
 ```python
 from vicugna_proof.contracts import validate_schema, validate_request, validate_current
 
-validate_schema("CheckRequest", request)  # 構造のみ
-validate_request(request)                # ハッシュや重複IDも確認
+validate_schema("CheckRequest", request)  # 構造
+validate_request(request)                # 指紋、重複ID、規則の参照関係
 validate_current(current_request, result, engine_version=expected_engine, exit_code=process_code)
 ```
 
-不整合の場合は `ContractError` が発生します。呼出側は応答受領時の原稿・参照元・規則から `current_request` を組み立て、使用予定の検査器の版を独立して指定します。入力依頼と応答の組の検証だけなら `validate_result(request, result)` で期待終了値を取得できます。タイムアウト、起動失敗、JSON欠落、不正応答は合格扱いにできません。
+不整合時は `ContractError` が発生します。起動失敗、タイムアウト、応答欠落、不正応答を合格として表示しないでください。`validate_result(request, result)` は依頼と応答の組から期待終了値を返します。検証関数は外部ファイルを読み直さないため、ファイルの現行版の確認は呼び出し元で行います。
 
-## ライセンス
+## 開発とテスト
 
-[MIT License](LICENSE)
+```sh
+.venv/bin/python -m pip install -e '.[test]'
+.venv/bin/python -B -m unittest discover -v
+.venv/bin/python -B integration/studio.py ../vicugna-document-studio --proof .venv/bin/vicugna-proof
+```
+
+最後の連携試験のみStudioのチェックアウトが必要です。データと期待値は[設計原本](00_input/README.md)で管理しています。1.0.0の検査用2スキーマは実行時のために複製し、テストでバイト一致を検証します。
+
+[MIT License](LICENSE)　依存はjsonschema（MIT）、pypdf（BSD-3-Clause）、defusedxml（PSFL）、Linuxのlibseccomp（LGPL-2.1）、テスト用のpython-docx（MIT）です。Pythonパッケージの版は[pyproject.toml](pyproject.toml)に固定しています。

@@ -1,28 +1,43 @@
-"""Read-only validation for CheckRequest and CheckResult 1.0.0."""
+"""Read-only validation of versioned CheckRequest and CheckResult pairs."""
 
-from hashlib import sha256
 import json
+from hashlib import sha256
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
+
+from . import FIELD_VERSION
+from .fields import Document, normalize
 
 
 class ContractError(ValueError):
     """Only short reason codes may cross the process boundary."""
 
 
+MAX_CHECKS = 10_000
+MAX_BYTES_SCANNED = 64 * 1024 * 1024
 _SCHEMA_DIR = Path(__file__).with_name("schemas")
 _VALIDATORS = {
-    name: Draft202012Validator(
-        json.loads((_SCHEMA_DIR / f"{name}.schema.json").read_text(encoding="utf-8"))
+    (version, name): Draft202012Validator(
+        json.loads((_SCHEMA_DIR / f"{name}{suffix}.schema.json").read_text(encoding="utf-8"))
     )
+    for version, suffix in (("1.0.0", ""), (FIELD_VERSION, ".fields"))
     for name in ("CheckRequest", "CheckResult")
 }
 _IDENTITY = ("contractVersion", "requestId", "inputSetSha256", "rulesSha256")
 _INPUT_ERRORS = {
-    "schema-invalid", "invalid-utf8", "ambiguous-input", "duplicate-document-id",
-    "duplicate-rule-code", "source-digest-mismatch", "input-set-digest-mismatch",
+    "schema-invalid",
+    "invalid-utf8",
+    "ambiguous-input",
+    "duplicate-document-id",
+    "duplicate-rule-code",
+    "source-digest-mismatch",
+    "input-set-digest-mismatch",
     "rules-digest-mismatch",
+    "invalid-reference",
+    "invalid-expected",
+    "unused-document",
+    "invalid-selector",
 }
 
 
@@ -34,7 +49,10 @@ def digest(value) -> str:
 
 def validate_schema(name: str, obj: object) -> None:
     """Check structure only, even for the intentionally bad rules digest example."""
-    if name not in _VALIDATORS or not _VALIDATORS[name].is_valid(obj):
+    version = obj.get("contractVersion") if isinstance(obj, dict) else None
+    if not isinstance(version, str) or (version, name) not in _VALIDATORS:
+        raise ContractError("schema-invalid")
+    if not _VALIDATORS[version, name].is_valid(obj):
         raise ContractError("schema-invalid")
     # Python's JSON decoder accepts isolated escaped surrogate code points.
     try:
@@ -62,11 +80,37 @@ def _request_semantics(req: dict) -> None:
     if digest(req["rules"]) != req["rulesSha256"]:
         raise ContractError("rules-digest-mismatch")
 
+    if req["contractVersion"] == FIELD_VERSION:
+        used = set()
+        for rule in req["rules"]:
+            used.add(rule["documentId"])
+            if "referenceId" in rule:
+                if rule["referenceId"] == rule["documentId"]:
+                    raise ContractError("invalid-reference")
+                used.add(rule["referenceId"])
+            elif normalize(rule["type"], rule["expected"]) is None:
+                raise ContractError("invalid-expected")
+            if rule.get("rowKey", {}).get("label") == rule["label"]:
+                raise ContractError("invalid-selector")
+        ids = {doc["documentId"] for doc in req["inputs"]}
+        if used - ids:
+            raise ContractError("invalid-reference")
+        if ids - used:
+            raise ContractError("unused-document")
+
 
 def validate_request(req: dict) -> None:
     """Check a request without resolving inputRef or reading source files."""
     validate_schema("CheckRequest", req)
     _request_semantics(req)
+
+
+def occurrences(source, literal):
+    """Byte offsets of all matches, including overlapping occurrences."""
+    start = source.find(literal)
+    while start >= 0:
+        yield start
+        start = source.find(literal, start + 1)
 
 
 def _check_location(loc: dict, fmt: str, source: bytes | None, literal: bytes) -> None:
@@ -82,6 +126,68 @@ def _check_location(loc: dict, fmt: str, source: bytes | None, literal: bytes) -
             raise ContractError("invalid-location")
     elif loc != {"kind": "file"} or source is not None:
         raise ContractError("invalid-location")
+
+
+def _check_field_result(req, res):
+    docs = {doc["documentId"]: doc for doc in req["inputs"]}
+    inline = {
+        key: Document.markdown(doc["text"].encode()) for key, doc in docs.items() if "text" in doc
+    }
+    pending = {rule["code"]: rule for rule in req["rules"]}
+    if res["checkedCount"] != len(res["matches"]) + len(res["findings"]):
+        raise ContractError("invalid-count")
+
+    def verify_position(doc_id, candidate):
+        loc = candidate["location"]
+        if any(type(v) is not int for k, v in loc.items() if k != "kind"):
+            raise ContractError("invalid-location")
+        kinds = {
+            "docx": ("cell", "paragraph"),
+            "pdf": ("page",),
+            "markdown": ("utf8-range",),
+            "text": ("utf8-range",),
+        }
+        if loc["kind"] not in kinds[docs[doc_id]["format"]]:
+            raise ContractError("invalid-location")
+        if loc["kind"] == "utf8-range":
+            raw = candidate["value"].encode()
+            if loc["endByte"] - loc["startByte"] != len(raw):
+                raise ContractError("invalid-range")
+            if doc_id in inline:
+                text = docs[doc_id]["text"].encode()
+                if text[loc["startByte"] : loc["endByte"]] != raw:
+                    raise ContractError("invalid-range")
+
+    for group in ("matches", "findings", "unverified"):
+        for item in res[group]:
+            rule = pending.pop(item["code"], None)
+            if rule is None or item["documentId"] != rule["documentId"]:
+                raise ContractError("invalid-finding")
+            target, reference = rule["documentId"], rule.get("referenceId")
+            if group == "unverified":
+                doc_id = target if item["side"] == "target" else reference
+                if doc_id is None:
+                    raise ContractError("invalid-unverified")
+                for candidate in item["candidates"]:
+                    verify_position(doc_id, candidate)
+                continue
+            if ("reference" in item) != (reference is not None):
+                raise ContractError("invalid-reference")
+            verify_position(target, item["actual"])
+            if reference:
+                verify_position(reference, item["reference"])
+            for doc_id, key in ((target, "actual"), (reference, "reference")):
+                if doc_id in inline:
+                    hits, error = inline[doc_id].select(rule)
+                    if error or hits != [item[key]]:
+                        raise ContractError("invalid-evidence")
+            value = item["reference"]["value"] if reference else rule["expected"]
+            a = normalize(rule["type"], item["actual"]["value"])
+            b = normalize(rule["type"], value)
+            if a is None or b is None or (a == b) != (group == "matches"):
+                raise ContractError("invalid-comparison")
+    if pending:
+        raise ContractError("missing-result")
 
 
 def validate_result(req: dict, res: dict) -> int:
@@ -108,6 +214,9 @@ def validate_result(req: dict, res: dict) -> int:
         return 3
 
     _request_semantics(req)
+    if req["contractVersion"] == FIELD_VERSION:
+        _check_field_result(req, res)
+        return {"clean": 0, "findings": 1, "unverified": 3}[res["status"]]
     docs = {doc["documentId"]: doc for doc in req["inputs"]}
     rules = {rule["code"]: rule["literal"].encode() for rule in req["rules"]}
     # In 1.0.0 an unreadable document skips all its literal rules.
@@ -118,11 +227,30 @@ def validate_result(req: dict, res: dict) -> int:
         raise ContractError("invalid-count")
 
     sources = {key: doc["text"].encode() for key, doc in docs.items() if "text" in doc}
+    if (
+        len(docs) * len(rules) > MAX_CHECKS
+        or sum(map(len, sources.values())) * len(rules) > MAX_BYTES_SCANNED
+    ):
+        raise ContractError("scan-limit")
+    positions = set()
     for item in res["findings"]:
         key, code = item["documentId"], item["code"]
         if key not in docs or key in skipped or code not in rules:
             raise ContractError("invalid-finding")
         _check_location(item["location"], docs[key]["format"], sources.get(key), rules[code])
+        if key in sources:
+            position = (key, code, item["location"]["startByte"])
+            if position in positions:
+                raise ContractError("duplicate-finding")
+            positions.add(position)
+    # A structurally valid clean result can still have omitted actual hits.
+    for key, source in sources.items():
+        if key in skipped:
+            continue
+        for code, needle in rules.items():
+            for start in occurrences(source, needle):
+                if (key, code, start) not in positions:
+                    raise ContractError("missing-finding")
     return {"clean": 0, "findings": 1, "unverified": 3}[res["status"]]
 
 

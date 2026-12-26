@@ -1,21 +1,37 @@
-"""Read-only checks on inline UTF-8 documents. No inputRef is dereferenced."""
+"""Read-only checks on inline documents and explicitly granted files."""
 
 import json
+import time
 
-from . import __version__
-from .contracts import ContractError, validate_request, validate_result, validate_schema
+from . import FIELD_VERSION, __version__
+from .contracts import (
+    MAX_BYTES_SCANNED,
+    MAX_CHECKS,
+    ContractError,
+    occurrences,
+    validate_request,
+    validate_result,
+    validate_schema,
+)
+from .fields import compare
+from .sources import load_document
 
 IDENTITY = ("contractVersion", "requestId", "inputSetSha256", "rulesSha256")
-MAX_CHECKS = 10_000
-MAX_BYTES_SCANNED = 64 * 1024 * 1024
 MAX_HITS = 10_000
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
 def _result(request, status, checked=0, findings=None, unverified=None, error=None):
     response = {key: request[key] for key in IDENTITY}
-    response.update(engineVersion=__version__, status=status, checkedCount=checked,
-                    findings=findings or [], unverified=unverified or [])
+    response.update(
+        engineVersion=__version__,
+        status=status,
+        checkedCount=checked,
+        findings=findings or [],
+        unverified=unverified or [],
+    )
+    if request["contractVersion"] == FIELD_VERSION:
+        response["matches"] = []
     if error is not None:
         response["error"] = error
     return response
@@ -41,27 +57,56 @@ def inspect_literals(request):
         for rule in rules:
             checked += 1
             needle = rule["literal"].encode()
-            message = ("未記入の印が残っています。" if rule["kind"] == "missing-marker"
-                       else "指定された禁止語があります。")
-            start = data.find(needle)
-            while start >= 0:
+            message = (
+                "未記入の印が残っています。"
+                if rule["kind"] == "missing-marker"
+                else "指定された禁止語があります。"
+            )
+            for start in occurrences(data, needle):
                 if len(findings) >= MAX_HITS:
                     return _result(request, "failed", error="finding-limit")
                 hit = {
-                    "documentId": doc_id, "code": rule["code"], "message": message,
-                    "location": {"kind": "utf8-range", "startByte": start,
-                                 "endByte": start + len(needle)},
+                    "documentId": doc_id,
+                    "code": rule["code"],
+                    "message": message,
+                    "location": {
+                        "kind": "utf8-range",
+                        "startByte": start,
+                        "endByte": start + len(needle),
+                    },
                 }
                 available -= len(json.dumps(hit, ensure_ascii=False).encode()) + 1
                 if available < 0:
                     return _result(request, "failed", error="response-limit")
                 findings.append(hit)
-                start = data.find(needle, start + 1)
     status = "unverified" if skipped else "findings" if findings else "clean"
     return _result(request, status, checked, findings, skipped)
 
 
-def check(request, *, engine=inspect_literals):
+def inspect_fields(request, grants):
+    documents = {}
+    deadline = time.monotonic() + 15
+    for doc in request["inputs"]:
+        if time.monotonic() >= deadline:
+            return _result(request, "failed", error="reader-timeout")
+        documents[doc["documentId"]] = load_document(doc, grants)
+    result = _result(request, "clean")
+    available = MAX_RESPONSE_BYTES - 4096
+    for rule in request["rules"]:
+        group, item = compare(rule, documents)
+        available -= len(json.dumps(item, ensure_ascii=False).encode()) + 1
+        if available < 0:
+            return _result(request, "failed", error="response-limit")
+        result[group].append(item)
+    result["checkedCount"] = len(result["matches"]) + len(result["findings"])
+    if result["unverified"]:
+        result["status"] = "unverified"
+    elif result["findings"]:
+        result["status"] = "findings"
+    return result
+
+
+def check(request, *, engine=None, grants=None):
     """Return a validated (response, exit code). Malformed envelopes raise ContractError."""
     try:
         validate_request(request)
@@ -71,7 +116,12 @@ def check(request, *, engine=inspect_literals):
         response = _result(request, "failed", error=str(exc))
     else:
         try:
-            response = engine(request)
+            if engine is not None:
+                response = engine(request)
+            elif request["contractVersion"] == FIELD_VERSION:
+                response = inspect_fields(request, grants or {})
+            else:
+                response = inspect_literals(request)
             code = validate_result(request, response)
             return response, code
         except ContractError:

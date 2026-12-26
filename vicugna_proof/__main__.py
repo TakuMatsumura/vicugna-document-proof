@@ -29,15 +29,32 @@ def main():
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("command", choices=["check"])
     parser.add_argument("--stdin", action="store_true", required=True)
-    parser.parse_args()
+    parser.add_argument(
+        "--input",
+        action="append",
+        default=[],
+        metavar="REF=PATH",
+        help="grant a field check read access to one local file",
+    )
+    args = parser.parse_args()
+    grants = {}
+    for spec in args.input:
+        ref, _, path = spec.partition("=")
+        if not ref or not path or ref in grants:
+            parser.error("expected unique --input REF=PATH")
+        grants[ref] = path
     try:
         raw = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
         if len(raw) > MAX_REQUEST_BYTES:
             raise ValueError("input limit")
-        request = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique,
-                             parse_constant=_reject_number, parse_float=_reject_number,
-                             parse_int=_reject_number)
-        response, code = check(request)
+        request = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_unique,
+            parse_constant=_reject_number,
+            parse_float=_reject_number,
+            parse_int=_reject_number,
+        )
+        response, code = check(request, grants=grants)
     except (ValueError, RecursionError):
         print("invalid-request", file=sys.stderr)
         return 2

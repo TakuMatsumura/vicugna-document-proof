@@ -1,13 +1,16 @@
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
 from vicugna_proof.contracts import (
-    ContractError, digest, validate_request, validate_result, validate_schema,
+    ContractError,
+    digest,
+    validate_request,
+    validate_result,
+    validate_schema,
 )
-
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = ROOT / "00_input" / "contracts"
@@ -54,9 +57,11 @@ class ContractTests(unittest.TestCase):
                     "surrogate": {**obj, "requestId": "\ud800"},
                 }
                 for case, invalid in cases.items():
-                    with self.subTest(name=name, schema=schema, case=case):
-                        with self.assertRaises(ContractError):
-                            validate_schema(schema, invalid)
+                    with (
+                        self.subTest(name=name, schema=schema, case=case),
+                        self.assertRaises(ContractError),
+                    ):
+                        validate_schema(schema, invalid)
 
     def test_mismatched_identity_or_count_in_each_example(self):
         for name in EXITS:
@@ -122,8 +127,12 @@ class ContractTests(unittest.TestCase):
         self.reject_request(req, "duplicate-rule-code")
 
     def test_inconsistent_status(self):
-        for name, status in (("clean", "findings"), ("findings", "clean"),
-                             ("unavailable", "unverified"), ("unverified", "findings")):
+        for name, status in (
+            ("clean", "findings"),
+            ("findings", "clean"),
+            ("unavailable", "unverified"),
+            ("unverified", "findings"),
+        ):
             with self.subTest(name=name, status=status):
                 _, res = pair(name)
                 with self.assertRaises(ContractError):
@@ -136,8 +145,11 @@ class ContractTests(unittest.TestCase):
         self.reject_result(req, {**res, "findings": findings["findings"]})
 
     def test_bad_finding_references(self):
-        for change in ({"documentId": "unknown"}, {"documentId": "unavailable-02"},
-                       {"code": "unknown"}):
+        for change in (
+            {"documentId": "unknown"},
+            {"documentId": "unavailable-02"},
+            {"code": "unknown"},
+        ):
             with self.subTest(change=change):
                 req, res = pair("unverified")
                 res["findings"][0].update(change)
@@ -170,3 +182,8 @@ class ContractTests(unittest.TestCase):
         self.reject_result(req, res)
         res["checkedCount"] = 2
         self.assertEqual(validate_result(req, res), 3)
+
+    def test_omitted_or_duplicated_hits(self):
+        req, res = pair("findings")
+        self.reject_result(req, {**res, "status": "clean", "findings": []})
+        self.reject_result(req, {**res, "findings": res["findings"] * 2})
