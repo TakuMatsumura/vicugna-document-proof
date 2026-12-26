@@ -5,6 +5,7 @@ import ctypes
 import errno
 import io
 import json
+import re
 import sys
 import zipfile
 from hashlib import sha256
@@ -69,86 +70,227 @@ def restrict():
         raise OSError
 
 
+# Word can insert these non-printing boundaries between runs, rows and blocks.
+_MARKERS = {W + tag for tag in ("bookmarkStart", "bookmarkEnd", "proofErr", "permStart", "permEnd")}
+_RELS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_MAIN_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+
+
+def _word_parts(archive):
+    """Check the package's selected main document. Never dereference a target."""
+    files = archive.infolist()
+    if len(files) > 512 or sum(i.file_size for i in files) > MAX_EXPANDED:
+        raise Unsupported("archive-limit")
+    names = {i.filename for i in files}
+    folded = {name.casefold() for name in names}
+    if len(folded) != len(files):
+        raise Unsupported("duplicate-archive-member")
+    if any(
+        name.endswith("vbaproject.bin") or name.startswith(("word/activex/", "word/embeddings/"))
+        for name in folded
+    ):
+        raise Unsupported("active-content")
+
+    def xml(name):
+        return ElementTree.fromstring(archive.read(name), forbid_dtd=True)
+
+    types = xml("[Content_Types].xml")
+    if any("macroenabled" in item.get("ContentType", "").lower() for item in types):
+        raise Unsupported("active-content")
+    declared = [item.get("ContentType") for item in types if item.get("PartName") == "/word/document.xml"]
+    if types.tag != "{http://schemas.openxmlformats.org/package/2006/content-types}Types" or declared != [_MAIN_TYPE]:
+        raise Unsupported("invalid-docx")
+    main, linked = [], set()
+    for name in sorted(names):
+        if not name.lower().endswith(".rels"):
+            continue
+        rels = xml(name)
+        if rels.tag != _RELS + "Relationships":
+            raise Unsupported("invalid-docx")
+        for rel in rels:
+            target = rel.get("Target", "")
+            kind = rel.get("Type", "").rsplit("/", 1)[-1]
+            if (rel.tag != _RELS + "Relationship" or rel.get("TargetMode", "Internal") != "Internal"
+                    or ":" in target or target.startswith("//") or "\\" in target
+                    or kind in ("oleObject", "attachedTemplate", "vbaProject")):
+                raise Unsupported("active-content")
+            if name == "_rels/.rels" and kind == "officeDocument":
+                main.append(target.lstrip("/"))
+            if kind in ("styles", "stylesWithEffects"):
+                part = "word/" + kind + ".xml"
+                if (name != "word/_rels/document.xml.rels" or part in linked
+                        or target not in (kind + ".xml", "/" + part)):
+                    raise Unsupported("unsupported-style")
+                linked.add(part)
+    if main != ["word/document.xml"]:
+        raise Unsupported("invalid-docx")
+    style_parts = ("word/styles.xml", "word/stylesWithEffects.xml")
+    if linked != names.intersection(style_parts) or (linked and style_parts[0] not in linked):
+        raise Unsupported("unsupported-style")
+    styles = [xml(name) for name in style_parts if name in linked]
+    return xml("word/document.xml"), styles
+
+
+def _word_format(tree):
+    """Reject changes or formatting that can hide or supply a different value."""
+    for node in tree.iter():
+        name = node.tag.rsplit("}", 1)[-1]
+        value = node.get(W + "val", "")
+        if name in ("vMerge", "hMerge") or (name == "gridSpan" and value != "1"):
+            raise Unsupported("merged-cell")
+        if (
+            name in ("vanish", "webHidden", "specVanish") and value not in ("0", "off", "false")
+            or name == "color" and (value.upper() == "FFFFFF" or node.get(W + "themeColor") == "background1")
+            or name in ("textFill", "AlternateContent")
+        ):
+            raise Unsupported("unreliable-text")
+        if (
+            name.endswith("Change")
+            or name in ("ins", "del", "moveFrom", "moveTo", "cellIns", "cellDel", "cellMerge",
+                        "gridBefore", "gridAfter", "drawing", "pict", "object", "sdt", "altChunk",
+                        "fldSimple", "fldChar", "instrText", "delText", "txbxContent", "tblGridChange")
+            or name == "numId" and value != "0"
+        ):
+            raise Unsupported("complex-docx")
+
+
+def _outline(props):
+    levels = props.findall(W + "pPr/" + W + "outlineLvl")
+    if not levels:
+        return None
+    raw = levels[0].get(W + "val", "")
+    if len(levels) != 1 or len(raw) != 1 or raw not in "0123456789":
+        raise Unsupported("unsupported-style")
+    return 0 if raw == "9" else 1 + int(raw)
+
+
+def _word_styles(body, sources):
+    """Check used and default styles only. A style name alone cannot establish a heading."""
+    kinds = {W + "pStyle": "paragraph", W + "rStyle": "character", W + "tblStyle": "table"}
+    refs = {(kinds[e.tag], e.get(W + "val", "")) for e in body.iter() if e.tag in kinds}
+    levels = {}
+    if refs and not sources:
+        raise Unsupported("unsupported-style")
+    previous = {}
+    for source in sources:
+        if source.tag != W + "styles":
+            raise Unsupported("unsupported-style")
+        for properties in source.findall(W + "docDefaults"):
+            _word_format(properties)
+        styles, defaults = {}, {}
+        for style in source.findall(W + "style"):
+            kind = style.get(W + "type", "paragraph")
+            key = kind, style.get(W + "styleId", "")
+            if key in styles:
+                raise Unsupported("unsupported-style")
+            styles[key] = style
+            if style.get(W + "default") in ("1", "true", "on"):
+                if kind in defaults:
+                    raise Unsupported("unsupported-style")
+                defaults[kind] = key[1]
+        # The compatibility copy (stylesWithEffects.xml) can omit styles
+        # added later. Resolve omitted entries through the main style part.
+        styles = previous | styles
+        previous = styles
+        for kind, ref in sorted(refs | set(defaults.items())):
+            current, seen, level = ref, set(), None
+            while current is not None:
+                style = styles.get((kind, current))
+                if style is None or current in seen or len(seen) >= 32:
+                    raise Unsupported("unsupported-style")
+                seen.add(current)
+                _word_format(style)
+                if level is None:
+                    level = _outline(style)
+                bases = style.findall(W + "basedOn")
+                if len(bases) > 1:
+                    raise Unsupported("unsupported-style")
+                current = bases[0].get(W + "val", "") if bases else None
+            if not ref:
+                raise Unsupported("unsupported-style")
+            if kind == "paragraph":
+                if levels.setdefault(ref, level) != level:
+                    raise Unsupported("unsupported-style")
+                if defaults.get(kind) == ref and levels.setdefault(None, level) != level:
+                    raise Unsupported("unsupported-style")
+    return levels
+
+
+def _children(parent, allowed):
+    for child in parent:
+        if child.tag in _MARKERS and not len(child):
+            continue
+        if child.tag not in allowed:
+            raise Unsupported("complex-docx")
+        yield child
+
+
 def _paragraph(p):
-    return "".join(t.text or "" for t in p.iter(W + "t"))
+    # Read only direct run text, never descendants of revisions, drawings or fields.
+    chunks = []
+    for run in _children(p, (W + "pPr", W + "r")):
+        if run.tag == W + "r":
+            for item in _children(run, (W + "rPr", W + "lastRenderedPageBreak", W + "t")):
+                if item.tag == W + "t":
+                    chunks.append(item.text or "")
+    return "".join(chunks)
+
+
+def _word_table(table):
+    rows = []
+    for row in _children(table, (W + "tblPr", W + "tblGrid", W + "tr")):
+        if row.tag != W + "tr":
+            continue
+        cells = []
+        for cell in _children(row, (W + "trPr", W + "tblPrEx", W + "tc")):
+            if cell.tag != W + "tc":
+                continue
+            parts = [_paragraph(p) for p in _children(cell, (W + "tcPr", W + "p")) if p.tag == W + "p"]
+            # A trailing empty paragraph is common after editing a cell. Never
+            # concatenate different values, or skip an empty first paragraph.
+            if not parts or any(parts[1:]):
+                raise Unsupported("complex-table")
+            cells.append(parts[0])
+        if not cells or rows and len(cells) != len(rows[0]):
+            raise Unsupported("irregular-table")
+        rows.append(cells)
+    if not rows:
+        raise Unsupported("irregular-table")
+    return rows
 
 
 def word(raw, layout=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        files = archive.infolist()
-        if len(files) > 512 or sum(i.file_size for i in files) > MAX_EXPANDED:
-            raise Unsupported("archive-limit")
-        if len({i.filename for i in files}) != len(files):
-            raise Unsupported("duplicate-archive-member")
-        if any(i.filename.endswith("vbaProject.bin") for i in files):
-            raise Unsupported("active-content")
-        xml = archive.read("word/document.xml")
-    root = ElementTree.fromstring(xml, forbid_dtd=True)
-    body = root.find(W + "body")
-    if body is None or root.tag != W + "document":
+        root, styles = _word_parts(archive)
+    bodies = root.findall(W + "body")
+    if len(bodies) != 1 or root.tag != W + "document":
         raise Unsupported("invalid-docx")
-    unsupported = {
-        W + tag
-        for tag in (
-            "drawing",
-            "pict",
-            "object",
-            "ins",
-            "del",
-            "moveFrom",
-            "moveTo",
-            "fldSimple",
-            "fldChar",
-            "instrText",
-            "vanish",
-            "webHidden",
-            "sdt",
-            "altChunk",
-            "tab",
-            "br",
-            "cr",
-            "sym",
-            "txbxContent",
-            "lastRenderedPageBreak",
-            "delText",
-            "noBreakHyphen",
-            "softHyphen",
-            "specVanish",
-            "gridBefore",
-            "gridAfter",
-        )
-    }
-    for node in body.iter():
-        if node.tag == W + "color" and node.get(W + "val", "").upper() == "FFFFFF":
-            raise Unsupported("unreliable-text")
-        if node.tag in unsupported:
-            raise Unsupported("complex-docx")
-        if node.tag in {W + "vMerge", W + "hMerge"} or (
-            node.tag == W + "gridSpan" and node.get(W + "val") != "1"
-        ):
-            raise Unsupported("merged-cell")
+    body = bodies[0]
+    _word_format(body)
+    inherited = _word_styles(body, styles)
     lines, tables, levels, breaks = [], [], [], set()
-    for block in body:
+    for block in _children(body, (W + "p", W + "tbl", W + "sectPr")):
         if block.tag == W + "p":
-            outline = block.find(W + "pPr/" + W + "outlineLvl")
-            levels.append(int(outline.get(W + "val")) + 1 if outline is not None else 0)
+            ref = block.find(W + "pPr/" + W + "pStyle")
+            level = _outline(block)
+            if level is None:
+                level = inherited.get(ref.get(W + "val") if ref is not None else None)
+            levels.append(level or 0)
             lines.append([_paragraph(block), {"kind": "paragraph", "number": len(lines) + 1}])
         elif block.tag == W + "tbl":
             breaks.add(len(lines))
-            rows = []
-            for row in block.findall(W + "tr"):
-                cells = []
-                for cell in row.findall(W + "tc"):
-                    parts = cell.findall(W + "p")
-                    if len(parts) != 1 or cell.find(W + "tbl") is not None:
-                        raise Unsupported("complex-table")
-                    cells.append(_paragraph(parts[0]))
-                rows.append(cells)
-            tables.append(rows)
-        elif block.tag != W + "sectPr":
-            raise Unsupported("complex-docx")
+            tables.append(_word_table(block))
     if layout:
-        return _publication_pairs(lines, tables, layout)
+        # Word persists a paragraph after the table and can leave empty
+        # separators between complete pairs. Retain physical paragraph numbers.
+        compact = []
+        for line in lines:
+            if line[0] == "" and len(compact) % 2 == 1:
+                continue
+            compact.append(line)
+        if tables and 0 in breaks:
+            raise Unsupported("layout-mismatch")
+        return _publication_pairs(compact, tables, layout)
     return _studio_parts(lines, tables, levels, breaks)
 
 
@@ -364,7 +506,7 @@ def _page_pairs(page, operations, number, layout):
     runs = _text_runs(page, operations)
     if len(runs) < 3:
         raise Unsupported("layout-mismatch")
-    _, left, last_y, _, heading_size = runs[0]
+    title, left, last_y, _, heading_size = runs[0]
     value_x = runs[2][1]
     index = 1
     pairs = []
@@ -395,10 +537,42 @@ def _page_pairs(page, operations, number, layout):
             raise Unsupported("layout-mismatch")
         location = {"kind": "page", "number": number, "line": start + 1}
         pairs.append([label, "".join(chunks), location])
+    # Only a visibly numbered, single-field page may participate in a continuation.
+    if title.startswith("提出資料") and title != "提出資料":
+        marker = re.fullmatch(r"提出資料 \(([1-9][0-9]?)/([1-9][0-9]?)\)", title)
+        if not marker or len(pairs) != 1:
+            raise Unsupported("broken-continuation")
+        pairs[0].append(tuple(map(int, marker.groups())))
     return pairs
 
 
-def _print_rows(page, operations):
+def _join_pdf_parts(pairs):
+    """Keep the first line and the full page interval. Never join unnumbered duplicates."""
+    result = []
+    index = 0
+    while index < len(pairs):
+        first = pairs[index]
+        if len(first) == 3:
+            result.append(first)
+            index += 1
+            continue
+        label, _, start, (part, count) = first
+        if part != 1 or not 2 <= count <= 64 or index + count > len(pairs):
+            raise Unsupported("broken-continuation")
+        parts = pairs[index:index + count]
+        for offset, entry in enumerate(parts):
+            if (
+                len(entry) != 4 or entry[0] != label or entry[3] != (offset + 1, count)
+                or entry[2]["number"] != start["number"] + offset or entry[2]["line"] != 3
+            ):
+                raise Unsupported("broken-continuation")
+        location = dict(start, endPage=start["number"] + count - 1)
+        result.append([label, "".join(entry[1] for entry in parts), location])
+        index += count
+    return result
+
+
+def _print_rows(page, operations, previous):
     """Read horizontal glyphs drawn by Chromium's A4 print path.
 
     The two scale matrices and clip are checked once. Only background rectangles
@@ -420,7 +594,22 @@ def _print_rows(page, operations):
         or page.mediabox.left or page.mediabox.bottom
     ):
         raise Unsupported("unreliable-text")
-    fonts, rows = {}, []
+    # Skia uses a single vertical coordinate system across the print job.
+    # The next page must advance by the clip depth, up to CSS pixel rounding.
+    # Otherwise even identical field labels can join two unrelated records.
+    frame = (scale, height, x, y, width, depth, zoom, dx)
+    if previous is None:
+        expected_y = y
+    else:
+        prior_frame, prior_y = previous
+        if prior_frame != frame:
+            raise Unsupported("layout-mismatch")
+        expected_y = prior_y - depth
+    if abs(dy - expected_y) >= zoom:
+        raise Unsupported("layout-mismatch")
+    fonts, rows, ends = {}, {}, {}
+    marked, groups = [], {}
+    vertical, horizontal = {}, {}
     ink = None
     cursor = None
     span = None
@@ -441,8 +630,10 @@ def _print_rows(page, operations):
             cursor = None
             continue
         if op in (b"EMC", b"RG"):
-            if op == b"EMC" and span is not None:
-                raise Unsupported("unreliable-text")
+            if op == b"EMC":
+                if span is not None or not marked:
+                    raise Unsupported("unreliable-text")
+                marked.pop()
             continue
         if op == b"gs":
             if page["/Resources"]["/ExtGState"][args[0]] != {"/ca": 1, "/BM": "/Normal"}:
@@ -451,6 +642,13 @@ def _print_rows(page, operations):
             # Dark rules are narrow. Large fills must be pale table backgrounds.
             if data[index + 1][1] != b"f" or (min(ink) < 0.65 and min(map(abs, args[2:])) > 4):
                 raise Unsupported("visual-content")
+            # Chromium paints the grid before text with one-pixel filled strips.
+            # Use both axes to distinguish a soft wrap from a missing cell.
+            a, b, w, h = args
+            if w == 1 and h >= 20:
+                vertical.setdefault((b, b + h), []).append(a)
+            if h == 1 and w >= 20:
+                horizontal.setdefault(b, set()).add((a, a + w))
         elif op == b"f" and not started and data[index - 1][1] == b"re":
             continue
         elif op == b"rg":
@@ -459,8 +657,11 @@ def _print_rows(page, operations):
             tag, attrs = args
             if tag == "/Span" and set(attrs) == {"/ActualText"} and span is None:
                 span = attrs["/ActualText"]
+                marked.append(marked[-1] if marked else None)
             elif tag == "/OC" or set(attrs) != {"/MCID"}:
                 raise Unsupported("unreliable-text")
+            else:
+                marked.append(index)
         elif op == b"Tf":
             name, size = args
             if not 8 <= size <= 36:
@@ -497,59 +698,156 @@ def _print_rows(page, operations):
             ):
                 raise Unsupported("unreliable-text")
             if span is not None:
-                # Skia commonly uses Kangxi radicals for 月/日 and an em space for U+3000.
-                if (span, glyphs) != ("・", "‧") and normalize("NFKC", span) != normalize("NFKC", glyphs):
+                # Map known Skia variants only, never arbitrary replacement text.
+                equivalent = (span, glyphs) in (("・", "‧"), ("民", "⺠"))
+                if not equivalent and normalize("NFKC", span) != normalize("NFKC", glyphs):
                     raise Unsupported("unreliable-text")
-                if span in ("　", "月", "日"):
+                if equivalent or span == "　" or (len(glyphs) == 1 and "⼀" <= glyphs <= "⿕"):
                     glyphs = span
                 span = None
-            if not rows or rows[-1][0] != baseline:
-                if rows and baseline - rows[-1][0] < size:
-                    raise Unsupported("layout-mismatch")
-                rows.append((baseline, {}, size))
-            cells = rows[-1][1]
+            # Skia may draw all lines in one cell before returning to the first
+            # baseline to paint its neighbour. Check overlap per baseline.
+            cells, prior_size = rows.get(baseline, ({}, 0))
+            groups.setdefault(baseline, set()).add(marked[-1] if marked else None)
             if cells:
-                gap = cursor - previous_end
+                gap = cursor - ends[baseline, next(reversed(cells))]
                 if gap < -0.22 * size or (left in cells and gap > 0.5 * size):
+                    raise Unsupported("layout-mismatch")
+                if left < next(reversed(cells)):
                     raise Unsupported("layout-mismatch")
             if left not in cells and abs(cursor - left) > 0.5:
                 raise Unsupported("layout-mismatch")
             cells[left] = cells.get(left, "") + glyphs
-            previous_end = cursor + advance
+            rows[baseline] = cells, max(size, prior_size)
+            ends[baseline, left] = cursor + advance
         else:
             raise Unsupported("visual-content")
-    if not rows or in_text or span is not None or end != 2:
+    if not rows or in_text or marked or end != 2:
         raise Unsupported("unreadable-page")
-    return rows
+    right = (x + width - dx) / zoom
+    return _print_grid(rows, ends, vertical, horizontal, groups, right), (frame, dy)
 
 
-def _print_parts(page, operations, number):
+def _print_grid(rows, ends, vertical, horizontal, groups, right):
+    """Group drawn baselines only within closed, aligned rectangular cells."""
+    physical = []
+    for line, (baseline, (cells, size)) in enumerate(sorted(rows.items()), 1):
+        if physical and baseline - physical[-1][1] < size:
+            raise Unsupported("layout-mismatch")
+        physical.append((line, baseline, cells, size))
+    output = []
+
+    def paragraph(row):
+        line, baseline, cells, size = row
+        if len(cells) != 1:
+            raise Unsupported("irregular-table")
+        # Two baselines belong to one stacked field only when the preceding
+        # line reached the right margin and both share one marked text block.
+        x, text = next(iter(cells.items()))
+        if output and line > 1 and 14 <= size < 15 and "　" not in text:
+            _, prior_y, prior_cells, prior_size = physical[line - 2]
+            group = groups[baseline]
+            target = output[-1][2]
+            if (
+                len(group) == 1 and None not in group and group == groups[prior_y]
+                and len(target) == 1 and x in target and "　" in target[x]
+                and x in prior_cells and right - ends[prior_y, x] < 2 * size
+                and size == prior_size and 1.7 * size < baseline - prior_y < 2 * size
+            ):
+                target[x] += text
+                return
+        output.append(row)
+
+    cursor = 0
+    last_bottom = None
+    for (top, bottom), edges in sorted(vertical.items()):
+        if last_bottom is not None and top < last_bottom:
+            raise Unsupported("irregular-table")
+        last_bottom = bottom
+        if not 3 <= len(edges) <= 7 or any(b - a < 20 for a, b in zip(edges, edges[1:])):
+            raise Unsupported("irregular-table")
+        # Collapsed borders belong to the preceding row, except at page edges.
+        segments = {(a + (i > 0), b + 1) for i, (a, b) in enumerate(zip(edges, edges[1:]))}
+        for edge in (top, bottom):
+            if all(horizontal.get(y) != segments for y in (edge - 1, edge)):
+                raise Unsupported("irregular-table")
+        while cursor < len(physical) and physical[cursor][1] < top:
+            paragraph(physical[cursor])
+            cursor += 1
+        start = cursor
+        values = {}
+        previous = {}
+        while cursor < len(physical) and physical[cursor][1] < bottom:
+            line, baseline, cells, size = physical[cursor]
+            if baseline - size <= top or baseline + size / 4 >= bottom:
+                raise Unsupported("irregular-table")
+            if cursor == start:
+                if len(cells) != len(edges) - 1:
+                    raise Unsupported("irregular-table")
+                bounds = dict(zip(cells, edges[1:]))
+                if any(not 6 <= x - a <= 10 for x, a in zip(cells, edges)):
+                    raise Unsupported("irregular-table")
+            elif not cells.keys() <= previous.keys() or baseline - prior_y > size * 2.1:
+                raise Unsupported("irregular-table")
+            for x, text in cells.items():
+                if ends[baseline, x] >= bounds[x]:
+                    raise Unsupported("irregular-table")
+                values[x] = values.get(x, "") + text
+            prior_y, previous = baseline, cells
+            cursor += 1
+        if start == cursor:
+            raise Unsupported("irregular-table")
+        line, baseline, _, size = physical[start]
+        output.append((line, baseline, values, size))
+    for row in physical[cursor:]:
+        paragraph(row)
+    return output
+
+
+def _print_parts(pages):
     lines, levels, records, breaks = [], [], [], set()
-    header = None
-    for line, (_, cells, size) in enumerate(_print_rows(page, operations), 1):
-        location = {"kind": "page", "number": number, "line": line}
-        if len(cells) == 1:
-            if header and any(abs(next(iter(cells)) - x) < 1 for x in header):
-                raise Unsupported("irregular-table")
-            text = next(iter(cells.values()))
-            lines.append([text, location])
-            # At 11pt, the row heading is 1.12em. Preserve its role even
-            # if ID is not the first column in the original draft.
-            levels.append(3 if 16 <= size < 17 else 0)
-            header = None
-        elif header is None:
-            if len(set(cells.values())) != len(cells) or "ID" not in cells.values():
-                raise Unsupported("ambiguous-column")
-            breaks.add(len(lines))
-            header = cells
-        else:
-            # Studio's header and body padding differ by less than one CSS pixel.
-            if len(cells) != len(header) or any(abs(a - b) >= 1 for a, b in zip(cells, header)):
-                raise Unsupported("irregular-table")
-            records.append({
-                label: [text, location] for label, text in zip(header.values(), cells.values())
-            })
+    previous = None
+    for number, rows in enumerate(pages, 1):
+        header = None
+        for line, _, cells, size in rows:
+            location = {"kind": "page", "number": number, "line": line}
+            if len(cells) == 1:
+                if header and any(abs(next(iter(cells)) - x) < 1 for x in header):
+                    raise Unsupported("irregular-table")
+                text = next(iter(cells.values()))
+                lines.append([text, location])
+                levels.append(3 if 16 <= size < 17 else 0)
+                header = previous = None
+            elif header is None:
+                labels = list(cells.values())
+                if len(set(labels)) != len(labels) or "ID" not in labels:
+                    raise Unsupported("ambiguous-column")
+                if previous and labels != list(previous.values()):
+                    raise Unsupported("irregular-table")
+                breaks.add(len(lines))
+                header = cells
+            else:
+                if len(cells) != len(header) or any(abs(a - b) >= 1 for a, b in zip(cells, header)):
+                    raise Unsupported("irregular-table")
+                records.append({
+                    label: [text, location] for label, text in zip(header.values(), cells.values())
+                })
+        previous = header
     result = _studio_parts(lines, [], levels, breaks)
+    # In stacked lists a deadline can start the next page. Require an
+    # independently observed complete record with the same ordered labels.
+    complete = set()
+    continued = set()
+    for record in result["records"]:
+        numbers = {position["number"] for _, position in record.values()}
+        if len(numbers) == 1:
+            complete.add(tuple(record))
+        elif len(numbers) == 2 and max(numbers) - min(numbers) == 1:
+            continued.add(tuple(record))
+        else:
+            raise Unsupported("layout-mismatch")
+    if not continued <= complete:
+        raise Unsupported("layout-mismatch")
     result["records"].extend(records)
     return result
 
@@ -562,7 +860,8 @@ def pdf(raw, layout=None):
         raise Unsupported("page-limit")
     lines = []
     pairs = []
-    records = []
+    printed = []
+    previous = None
     chromium = not layout and str((pdf.metadata or {}).get("/Producer")).startswith("Skia/PDF ")
     for number, page in enumerate(pdf.pages, 1):
         content = page.get_contents()
@@ -573,9 +872,8 @@ def pdf(raw, layout=None):
         if page.cropbox != page.mediabox:
             raise Unsupported("unreliable-text")
         if chromium:
-            printed = _print_parts(page, content.operations, number)
-            lines.extend(printed["lines"])
-            records.extend(printed["records"])
+            rows, previous = _print_rows(page, content.operations, previous)
+            printed.append(rows)
             continue
         for args, op in content.operations:
             if op in {
@@ -618,8 +916,10 @@ def pdf(raw, layout=None):
         for line, value in enumerate(text.splitlines(), 1):
             lines.append([value, {"kind": "page", "number": number, "line": line}])
     if layout:
-        return {"pairs": pairs}
-    return {"lines": lines, "tables": [], "records": records}
+        return {"pairs": _join_pdf_parts(pairs)}
+    if chromium:
+        return _print_parts(printed)
+    return {"lines": lines, "tables": []}
 
 
 def main():

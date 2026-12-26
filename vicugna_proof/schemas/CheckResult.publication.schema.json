@@ -75,6 +75,11 @@
                   "type": "integer",
                   "minimum": 1
                 },
+                "endPage": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 64
+                },
                 "line": {
                   "type": "integer",
                   "minimum": 1

@@ -164,13 +164,19 @@ def _check_field_result(req, res):
         if loc["kind"] not in kinds[docs[doc_id]["format"]]:
             raise ContractError("invalid-location")
         if "layout" in rule and loc["kind"] == "page":
-            if loc["line"] < 3 or loc["number"] > 64:
+            if (
+                loc["line"] < 3 or loc["number"] > 64
+                or ("endPage" in loc and (loc["line"] != 3 or not loc["number"] < loc["endPage"] <= 64))
+            ):
                 raise ContractError("invalid-location")
         if "layout" in rule and docs[doc_id]["format"] in ("docx", "html"):
             if rule["layout"] == "table":
                 if loc["kind"] != "cell" or loc["column"] != 2 or loc["table"] != 1:
                     raise ContractError("invalid-location")
-            elif loc["kind"] != "paragraph" or loc["number"] < 3 or loc["number"] % 2 == 0:
+            elif (
+                loc["kind"] != "paragraph" or loc["number"] < 3
+                or (docs[doc_id]["format"] == "html" and loc["number"] % 2 == 0)
+            ):
                 raise ContractError("invalid-location")
         if loc["kind"] == "utf8-range":
             raw = candidate["value"].encode()

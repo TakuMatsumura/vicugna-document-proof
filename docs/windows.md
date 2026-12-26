@@ -2,6 +2,8 @@
 
 Windows の Proof CLI から、既定の WSL 2 ディストリビューションにある隔離環境で DOCX、テキスト PDF、対応する Editor・Studio 出力の HTML を読み取ります。Word や Acrobat のインストールは不要です。テキストと Markdown の読み取りは Windows 側で完結します。
 
+ALPACA-editor 0.2.0-rc.5 の統合版は、通常の自己試験に加えて `.\start-proof.cmd --check-word` でデスクトップ版 Microsoft Word を使う任意の再保存試験を提供します。この操作だけは Word が必要です。ログイン中の利用者の権限で、組織の PowerShell 実行ポリシーが許可する環境で実施します。新規の合成 DOCX 8件を別コピーに保存し、元データの不変、指定値と差異の位置を調べます。正常終了は終了コード 0 と PASS 8件で確認します。
+
 ## 初回の準備
 
 - Windows 11 x64、Windows 版 CPython 3.12 x64、WSL 2 を使用します。推奨ゲストは Ubuntu 24.04 x64 です。組織で信頼する、初回起動とユーザーの作成を済ませたディストリビューションを使用してください。

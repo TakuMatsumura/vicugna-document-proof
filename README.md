@@ -8,7 +8,9 @@
 | 1.1.0-rc.1（候補） | ID・整数円・暦日。Markdown、テキスト、対応様式のHTML・DOCX・テキストPDF | 一致・差異・未検証と、対象および参照元の根拠位置 |
 | 1.1.0-rc.2（候補） | 提出用の2列の表・縦並びの HTML・DOCX・テキスト PDF | 見出しごとの本文の完全一致、差異、未検証と位置 |
 
-Proof 0.2.0.dev3 は3種類の契約を扱います。Studio の登録期限照合は 1.1.0-rc.1、ALPACA-editor の提出版の本文照合は 1.1.0-rc.2 を使用します。依頼内容に合わせて版を明示してください。[Studio の6様式と試験結果](docs/studio.md)と[Editor の提出版の検査手順](docs/publication.md)を参照してください。
+Proof 0.2.0.dev4 は3種類の契約を扱います。Studio の登録期限照合は 1.1.0-rc.1、ALPACA-editor の提出版の本文照合は 1.1.0-rc.2 を使用します。依頼内容に合わせて版を明示してください。[Studio の6様式と試験結果](docs/studio.md)と[Editor の提出版の検査手順](docs/publication.md)を参照してください。
+
+[再保存した Word 文書](docs/word.md)の分割文字列や空段落、[複数ページの PDF](docs/pdf.md) の折り返しや継続行に対応しました。位置や書式を確かめられない場合は未検証を返します。Microsoft Word 本体の再保存試験は Windows 実機での確認が残っています。
 
 ## インストールと検査
 
