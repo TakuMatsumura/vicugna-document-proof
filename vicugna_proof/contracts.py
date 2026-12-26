@@ -156,6 +156,7 @@ def _check_field_result(req, res):
             raise ContractError("invalid-location")
         kinds = {
             "docx": ("cell", "paragraph"),
+            "html": ("cell", "paragraph"),
             "pdf": ("page",),
             "markdown": ("utf8-range",),
             "text": ("utf8-range",),
@@ -165,7 +166,7 @@ def _check_field_result(req, res):
         if "layout" in rule and loc["kind"] == "page":
             if loc["line"] < 3 or loc["number"] > 64:
                 raise ContractError("invalid-location")
-        if "layout" in rule and docs[doc_id]["format"] == "docx":
+        if "layout" in rule and docs[doc_id]["format"] in ("docx", "html"):
             if rule["layout"] == "table":
                 if loc["kind"] != "cell" or loc["column"] != 2 or loc["table"] != 1:
                     raise ContractError("invalid-location")

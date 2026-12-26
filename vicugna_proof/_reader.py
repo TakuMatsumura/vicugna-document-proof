@@ -7,6 +7,8 @@ import io
 import json
 import sys
 import zipfile
+from hashlib import sha256
+from unicodedata import normalize
 
 from defusedxml import ElementTree
 from pypdf import PdfReader
@@ -125,11 +127,14 @@ def word(raw, layout=None):
             node.tag == W + "gridSpan" and node.get(W + "val") != "1"
         ):
             raise Unsupported("merged-cell")
-    lines, tables = [], []
+    lines, tables, levels, breaks = [], [], [], set()
     for block in body:
         if block.tag == W + "p":
+            outline = block.find(W + "pPr/" + W + "outlineLvl")
+            levels.append(int(outline.get(W + "val")) + 1 if outline is not None else 0)
             lines.append([_paragraph(block), {"kind": "paragraph", "number": len(lines) + 1}])
         elif block.tag == W + "tbl":
+            breaks.add(len(lines))
             rows = []
             for row in block.findall(W + "tr"):
                 cells = []
@@ -143,11 +148,11 @@ def word(raw, layout=None):
         elif block.tag != W + "sectPr":
             raise Unsupported("complex-docx")
     if layout:
-        return _word_pairs(lines, tables, layout)
-    return {"lines": lines, "tables": tables}
+        return _publication_pairs(lines, tables, layout)
+    return _studio_parts(lines, tables, levels, breaks)
 
 
-def _word_pairs(lines, tables, layout):
+def _publication_pairs(lines, tables, layout):
     """One document heading, then either label/value paragraphs or a two-column table."""
     pairs = []
     if not lines or not lines[0][0].strip():
@@ -170,6 +175,117 @@ def _word_pairs(lines, tables, layout):
             value, location = lines[index + 1]
             pairs.append([label, value, location])
     return {"pairs": pairs}
+
+
+def _studio_parts(lines, tables, levels, breaks):
+    """Studio starts each stacked row with a level-three heading.
+
+    Keep real positions and explicit boundaries. A missing field must never
+    borrow a value from a neighbouring record or another table.
+    """
+    records = []
+    current = None
+    orphan = False
+    for index, ((text, location), level) in enumerate(zip(lines, levels, strict=True)):
+        if index in breaks:
+            current = None
+        label, separator, value = text.partition("　")
+        if level == 3 and separator:
+            current = {}
+            records.append(current)
+        elif level or not separator:
+            current = None
+        if current is not None:
+            if not label or label != label.strip() or label in current:
+                raise Unsupported("ambiguous-column")
+            current[label] = [value, location]
+        elif separator and label in ("ID", "登録期限"):
+            orphan = True
+    if orphan and (records or tables):
+        raise Unsupported("layout-mismatch")
+    return {"lines": lines, "tables": tables, "records": records}
+
+
+# Only the published, offline profiles are supported. Pin the complete head
+# including CSS, charset and doctype to reject arbitrary styling and scripts.
+_STUDIO_HEAD = "c11cf604e8b4f80b6e9b00de01305ee9d01373b608548b56055690d013a7477a"
+_EDITOR_HEAD = "42360e9d9d624bacf248224dca83de6231deeeadefa90b4b3ab171baeeafa555"
+
+
+def _tags(node):
+    if (node.text or "").strip():
+        raise Unsupported("layout-mismatch")
+    return [child.tag for child in node]
+
+
+def _html_rows(parent, header=None):
+    rows = []
+    for row in parent:
+        tags = _tags(row)
+        expected = header or ["td"] * len(tags)
+        if row.tag != "tr" or not tags or tags != expected:
+            raise Unsupported("irregular-table")
+        rows.append([cell.text or "" for cell in row])
+    return rows
+
+
+def html(raw, layout=None):
+    raw = raw.decode("utf-8").removeprefix("\ufeff").replace("\r\n", "\n").strip()
+    prefix, separator, suffix = raw.partition("<body>")
+    if (
+        not separator or sha256(prefix.encode()).hexdigest() != (_EDITOR_HEAD if layout else _STUDIO_HEAD)
+        or not suffix.endswith("</body></html>")
+        or any(token in suffix for token in ("<!", "<?", "&#", "/>", "xmlns"))
+    ):
+        raise Unsupported("unsupported-html")
+    body = ElementTree.fromstring("<body>" + suffix.removesuffix("</html>"), forbid_dtd=True)
+    for node in body.iter():
+        expected = {}
+        if not layout and node.tag == "article":
+            expected = {"class": "published"}
+        elif layout and node.tag == "th":
+            expected = {"scope": "row"}
+        if node.attrib != expected or (node.tail or "").strip():
+            raise Unsupported("unsupported-html")
+        if node.tag in ("p", "h1", "h2", "h3", "h4", "h5", "h6", "th", "td", "dt", "dd"):
+            if len(node):
+                raise Unsupported("unsupported-html")
+        elif (node.text or "").strip():
+            raise Unsupported("unsupported-html")
+    lines, tables, levels, breaks = [], [], [], set()
+
+    def paragraph(node):
+        lines.append([node.text or "", {"kind": "paragraph", "number": len(lines) + 1}])
+
+    if layout:
+        if _tags(body) != ["h1", "table" if layout == "table" else "dl"] or body[0].text != "提出資料":
+            raise Unsupported("layout-mismatch")
+        paragraph(body[0])
+        if layout == "table":
+            if _tags(body[1]) != ["tbody"]:
+                raise Unsupported("irregular-table")
+            tables.append(_html_rows(body[1][0], ["th", "td"]))
+        else:
+            if _tags(body[1]) != ["dt", "dd"] * (len(body[1]) // 2):
+                raise Unsupported("layout-mismatch")
+            for child in body[1]:
+                paragraph(child)
+        return _publication_pairs(lines, tables, layout)
+    if _tags(body) != ["article"]:
+        raise Unsupported("layout-mismatch")
+    for block in body[0]:
+        if block.tag == "table" and _tags(block) == ["thead", "tbody"]:
+            if len(block[0]) != 1:
+                raise Unsupported("irregular-table")
+            breaks.add(len(lines))
+            header = _html_rows(block[0], ["th"] * len(block[0][0]))
+            tables.append(header + _html_rows(block[1]))
+        elif block.tag in ("h1", "h2", "h3", "h4", "h5", "h6", "p"):
+            paragraph(block)
+            levels.append(0 if block.tag == "p" else int(block.tag[1]))
+        else:
+            raise Unsupported("unsupported-html")
+    return _studio_parts(lines, tables, levels, breaks)
 
 
 def _horizontal_font(resource):
@@ -282,6 +398,162 @@ def _page_pairs(page, operations, number, layout):
     return pairs
 
 
+def _print_rows(page, operations):
+    """Read horizontal glyphs drawn by Chromium's A4 print path.
+
+    The two scale matrices and clip are checked once. Only background rectangles
+    may precede text. Never read labels from PDF metadata or accessibility tags.
+    """
+    if page.rotation or [op for _, op in operations[:7]] != [
+        b"cm", b"q", b"re", b"W*", b"n", b"q", b"cm"
+    ]:
+        raise Unsupported("layout-mismatch")
+    scale, _, _, _, _, height = operations[0][0]
+    x, y, width, depth = operations[2][0]
+    zoom, _, _, _, dx, dy = operations[6][0]
+    if (
+        operations[0][0] != [scale, 0, 0, -scale, 0, height]
+        or operations[6][0] != [zoom, 0, 0, zoom, dx, dy]
+        or not 0.74 < scale * zoom < 0.76
+        or not (0 <= x <= dx and 0 <= y and 0 < scale * (x + width) <= page.mediabox.right)
+        or not (0 <= height - scale * (y + depth) < height <= page.mediabox.top + 0.1)
+        or page.mediabox.left or page.mediabox.bottom
+    ):
+        raise Unsupported("unreliable-text")
+    fonts, rows = {}, []
+    ink = None
+    cursor = None
+    span = None
+    in_text = False
+    started = False
+    data = operations[7:]
+    end = 0
+    for index, (args, op) in enumerate(data):
+        if op == b"Q":
+            end += 1
+            continue
+        if end and op != b"EMC":
+            raise Unsupported("layout-mismatch")
+        if op in (b"BT", b"ET"):
+            if in_text != (op == b"ET"):
+                raise Unsupported("layout-mismatch")
+            in_text = op == b"BT"
+            cursor = None
+            continue
+        if op in (b"EMC", b"RG"):
+            if op == b"EMC" and span is not None:
+                raise Unsupported("unreliable-text")
+            continue
+        if op == b"gs":
+            if page["/Resources"]["/ExtGState"][args[0]] != {"/ca": 1, "/BM": "/Normal"}:
+                raise Unsupported("visual-content")
+        elif op == b"re" and not started:
+            # Dark rules are narrow. Large fills must be pale table backgrounds.
+            if data[index + 1][1] != b"f" or (min(ink) < 0.65 and min(map(abs, args[2:])) > 4):
+                raise Unsupported("visual-content")
+        elif op == b"f" and not started and data[index - 1][1] == b"re":
+            continue
+        elif op == b"rg":
+            ink = args
+        elif op == b"BDC":
+            tag, attrs = args
+            if tag == "/Span" and set(attrs) == {"/ActualText"} and span is None:
+                span = attrs["/ActualText"]
+            elif tag == "/OC" or set(attrs) != {"/MCID"}:
+                raise Unsupported("unreliable-text")
+        elif op == b"Tf":
+            name, size = args
+            if not 8 <= size <= 36:
+                raise Unsupported("unreliable-text")
+            if name not in fonts:
+                resource = page["/Resources"]["/Font"][name]
+                if resource.get("/Subtype") == "/Type3" and "/ToUnicode" in resource:
+                    fonts[name] = Font.from_font_resource(resource), "latin-1"
+                else:
+                    fonts[name] = _horizontal_font(resource)
+            font, encoding = fonts[name]
+        elif op == b"Tm":
+            if not in_text or args[:4] != [1, 0, 0, -1]:
+                raise Unsupported("unreliable-text")
+            left, baseline = args[4:]
+            cursor = left
+        elif op == b"Td":
+            if cursor is None or args[1] or args[0] < 0:
+                raise Unsupported("unreliable-text")
+            cursor += args[0]
+        elif op == b"Tj":
+            if cursor is None:
+                raise Unsupported("layout-mismatch")
+            started = True
+            codes = args[0].original_bytes.decode(encoding)
+            glyphs = "".join(font.character_map[c] for c in codes)
+            widths = font.character_widths
+            advance = sum(widths.get(c, widths.get("default", 0)) for c in codes) * size / 1000
+            if (
+                not glyphs or "\ufffd" in glyphs or len(glyphs) != len(codes)
+                or max(ink) > 0.6
+                or not (y <= dy + (baseline - size) * zoom < dy + baseline * zoom < y + depth)
+                or not (x <= dx + cursor * zoom < dx + (cursor + advance) * zoom <= x + width)
+            ):
+                raise Unsupported("unreliable-text")
+            if span is not None:
+                # Skia commonly uses Kangxi radicals for 月/日 and an em space for U+3000.
+                if (span, glyphs) != ("・", "‧") and normalize("NFKC", span) != normalize("NFKC", glyphs):
+                    raise Unsupported("unreliable-text")
+                if span in ("　", "月", "日"):
+                    glyphs = span
+                span = None
+            if not rows or rows[-1][0] != baseline:
+                if rows and baseline - rows[-1][0] < size:
+                    raise Unsupported("layout-mismatch")
+                rows.append((baseline, {}, size))
+            cells = rows[-1][1]
+            if cells:
+                gap = cursor - previous_end
+                if gap < -0.22 * size or (left in cells and gap > 0.5 * size):
+                    raise Unsupported("layout-mismatch")
+            if left not in cells and abs(cursor - left) > 0.5:
+                raise Unsupported("layout-mismatch")
+            cells[left] = cells.get(left, "") + glyphs
+            previous_end = cursor + advance
+        else:
+            raise Unsupported("visual-content")
+    if not rows or in_text or span is not None or end != 2:
+        raise Unsupported("unreadable-page")
+    return rows
+
+
+def _print_parts(page, operations, number):
+    lines, levels, records, breaks = [], [], [], set()
+    header = None
+    for line, (_, cells, size) in enumerate(_print_rows(page, operations), 1):
+        location = {"kind": "page", "number": number, "line": line}
+        if len(cells) == 1:
+            if header and any(abs(next(iter(cells)) - x) < 1 for x in header):
+                raise Unsupported("irregular-table")
+            text = next(iter(cells.values()))
+            lines.append([text, location])
+            # At 11pt, the row heading is 1.12em. Preserve its role even
+            # if ID is not the first column in the original draft.
+            levels.append(3 if 16 <= size < 17 else 0)
+            header = None
+        elif header is None:
+            if len(set(cells.values())) != len(cells) or "ID" not in cells.values():
+                raise Unsupported("ambiguous-column")
+            breaks.add(len(lines))
+            header = cells
+        else:
+            # Studio's header and body padding differ by less than one CSS pixel.
+            if len(cells) != len(header) or any(abs(a - b) >= 1 for a, b in zip(cells, header)):
+                raise Unsupported("irregular-table")
+            records.append({
+                label: [text, location] for label, text in zip(header.values(), cells.values())
+            })
+    result = _studio_parts(lines, [], levels, breaks)
+    result["records"].extend(records)
+    return result
+
+
 def pdf(raw, layout=None):
     pdf = PdfReader(io.BytesIO(raw), strict=True)
     if pdf.is_encrypted or "/OCProperties" in pdf.root_object:
@@ -290,6 +562,8 @@ def pdf(raw, layout=None):
         raise Unsupported("page-limit")
     lines = []
     pairs = []
+    records = []
+    chromium = not layout and str((pdf.metadata or {}).get("/Producer")).startswith("Skia/PDF ")
     for number, page in enumerate(pdf.pages, 1):
         content = page.get_contents()
         if content is None:
@@ -298,6 +572,11 @@ def pdf(raw, layout=None):
             raise Unsupported("visual-content")
         if page.cropbox != page.mediabox:
             raise Unsupported("unreliable-text")
+        if chromium:
+            printed = _print_parts(page, content.operations, number)
+            lines.extend(printed["lines"])
+            records.extend(printed["records"])
+            continue
         for args, op in content.operations:
             if op in {
                 b"Do",
@@ -340,7 +619,7 @@ def pdf(raw, layout=None):
             lines.append([value, {"kind": "page", "number": number, "line": line}])
     if layout:
         return {"pairs": pairs}
-    return {"lines": lines, "tables": []}
+    return {"lines": lines, "tables": [], "records": records}
 
 
 def main():
@@ -351,7 +630,7 @@ def main():
         return
     try:
         data = sys.stdin.buffer.read()
-        extract = {"docx": word, "pdf": pdf}[sys.argv[1]]
+        extract = {"docx": word, "pdf": pdf, "html": html}[sys.argv[1]]
         layout = sys.argv[2] if len(sys.argv) > 2 else None
         result = json.dumps(extract(data, layout), ensure_ascii=False).encode()
         if len(result) > 2 << 20:

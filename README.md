@@ -5,14 +5,16 @@
 | 契約 | 検査対象 | 応答 |
 | --- | --- | --- |
 | 1.0.0 | 本文を渡したMarkdown・テキストの未入力印と指定語 | 指摘位置と未検証の文書 |
-| 1.1.0-rc.1（候補） | ID・整数円・暦日。Markdown、テキスト、単純なDOCX、テキストPDF | 一致・差異・未検証と、対象および参照元の根拠位置 |
-| 1.1.0-rc.2（候補） | 提出用の2列の表・縦並びの DOCX とテキスト PDF | 見出しごとの本文の完全一致、差異、未検証と位置 |
+| 1.1.0-rc.1（候補） | ID・整数円・暦日。Markdown、テキスト、対応様式のHTML・DOCX・テキストPDF | 一致・差異・未検証と、対象および参照元の根拠位置 |
+| 1.1.0-rc.2（候補） | 提出用の2列の表・縦並びの HTML・DOCX・テキスト PDF | 見出しごとの本文の完全一致、差異、未検証と位置 |
 
-Proof 0.2.0.dev2 は3種類の契約を扱います。Studio の登録期限照合は 1.1.0-rc.1、ALPACA-editor の提出版の本文照合は 1.1.0-rc.2 を使用します。依頼内容に合わせて版を明示してください。[提出版の検査手順と試験結果](docs/publication.md)を参照してください。
+Proof 0.2.0.dev3 は3種類の契約を扱います。Studio の登録期限照合は 1.1.0-rc.1、ALPACA-editor の提出版の本文照合は 1.1.0-rc.2 を使用します。依頼内容に合わせて版を明示してください。[Studio の6様式と試験結果](docs/studio.md)と[Editor の提出版の検査手順](docs/publication.md)を参照してください。
 
 ## インストールと検査
 
-Python 3.10以上を使用します。LinuxでDOCX・PDFを読み取るにはシステムの `libseccomp.so.2` が必要です。Debian・Ubuntuではパッケージ名は `libseccomp2` です。
+Windows 11 x64 では Windows 版 CPython 3.12 x64 と WSL 2 の既定環境を使います。[Windows の準備と自己試験](docs/windows.md)を確認してください。
+
+Linux では Python 3.10 以上を使用します。HTML・DOCX・PDF を読み取るにはシステムの `libseccomp.so.2` が必要です。Debian・Ubuntuではパッケージ名は `libseccomp2` です。
 
 ```sh
 python3 -m venv .venv
@@ -61,7 +63,7 @@ PY
 - 表では `"rowKey": {"label": "ID", "value": "EVT-07"}` のように行を指定できます。行順に依存しません。指定欄の欠落、複数候補、曖昧な値、結合セルは未検証です。
 - IDは数字の全角・半角だけを揃え、先頭のゼロを保持します。円金額は整数円と整数万円を扱います。日付は実在する年月日を和文、ハイフン、スラッシュ表記から比較します。
 
-[依頼スキーマ](vicugna_proof/schemas/CheckRequest.fields.schema.json)と[応答スキーマ](vicugna_proof/schemas/CheckResult.fields.schema.json)が候補版の定義です。位置は原稿でUTF-8バイトの半開区間、Wordで段落または表・行・列、PDFでページ・抽出行を返します。バイト位置は0始まり、各番号は1始まりです。
+[依頼スキーマ](vicugna_proof/schemas/CheckRequest.fields.schema.json)と[応答スキーマ](vicugna_proof/schemas/CheckResult.fields.schema.json)が候補版の定義です。位置は原稿でUTF-8バイトの半開区間、HTML・Wordで段落または表・行・列、PDFでページ・抽出行を返します。バイト位置は0始まり、各番号は1始まりです。
 
 ## 提出版の本文照合（1.1.0-rc.2）
 

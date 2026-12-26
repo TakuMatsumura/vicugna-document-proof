@@ -67,6 +67,7 @@ def _cells(line, number, start):
 class Document:
     labels: dict = field(default_factory=dict)
     tables: list = field(default_factory=list)
+    records: list = field(default_factory=list)
     error: str | None = None
 
     def add_line(self, text, location=None, line=None, start=0):
@@ -125,6 +126,10 @@ class Document:
             for label, text, location in parts["pairs"]:
                 doc.labels.setdefault(label, []).append({"value": text, "location": location})
             return doc
+        for record in parts.get("records", ()):
+            doc.records.append({
+                label: _value(text, location) for label, (text, location) in record.items()
+            })
         for text, location in parts["lines"]:
             doc.add_line(text, location)
         for number, rows in enumerate(parts["tables"], 1):
@@ -144,6 +149,18 @@ class Document:
             return [], self.error
         label, key = rule["label"], rule.get("rowKey")
         hits = [] if key else list(self.labels.get(label, ()))
+        for record in self.records:
+            if key:
+                row_id = record.get(key["label"])
+                if label in record and not row_id:
+                    return [], "ambiguous-column"
+                if not row_id or row_id["value"] != key["value"]:
+                    continue
+                if label not in record:
+                    # A second incomplete row can conceal a duplicate ID.
+                    return [], "field-missing"
+            if label in record:
+                hits.append(record[label])
         for table in self.tables:
             if not table:
                 continue

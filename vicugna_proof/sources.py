@@ -15,6 +15,10 @@ READER_TIMEOUT = 5
 
 
 def _read_file(path):
+    if sys.platform == "win32":
+        from ._windows import read_granted
+
+        return read_granted(path, MAX_FILE)
     # Use a directory FD for each component to avoid following symlinks.
     parts = Path(path).parts
     if not parts or ".." in parts or not hasattr(os, "O_NOFOLLOW"):
@@ -40,28 +44,41 @@ def _read_file(path):
 
 
 def extract_binary(fmt, data, layout=None):
-    if sys.platform != "linux":
-        return Document(error="isolation-unavailable")
     try:
-        proc = subprocess.run(
-            [sys.executable, "-I", "-B", Path(__file__).with_name("_reader.py"), fmt, layout or ""],
-            input=data,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=READER_TIMEOUT,
-            check=False,
-            env={},
-            cwd="/",
-        )
-        if proc.returncode:
+        if sys.platform == "win32":
+            try:
+                from . import _wsl
+
+                raw = _wsl.run(fmt, data, layout)
+            except (ImportError, OSError, ValueError):
+                return Document(error="isolation-unavailable")
+        elif sys.platform == "linux":
+            proc = subprocess.run(
+                [sys.executable, "-I", "-B", Path(__file__).with_name("_reader.py"), fmt, layout or ""],
+                input=data,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=READER_TIMEOUT,
+                check=False,
+                env={},
+                cwd="/",
+            )
+            if proc.returncode:
+                return Document(error="reader-failed")
+            raw = proc.stdout
+        else:
+            return Document(error="isolation-unavailable")
+        if len(raw) > 2 << 20:
             return Document(error="reader-failed")
-        result = json.loads(proc.stdout)
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            return Document(error="reader-failed")
         if "error" in result:
             return Document(error=result["error"])
         return Document.extracted(result)
     except subprocess.TimeoutExpired:
         return Document(error="reader-timeout")
-    except (ValueError, KeyError, OSError):
+    except (ValueError, TypeError, KeyError, OSError):
         return Document(error="reader-failed")
 
 

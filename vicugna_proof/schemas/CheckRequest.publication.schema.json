@@ -82,6 +82,7 @@
           "format": {
             "enum": [
               "docx",
+              "html",
               "pdf"
             ]
           },
